@@ -527,7 +527,6 @@ engines:
   - name: bing
     engine: bing
     shortcut: bi
-    disabled: true
 
   - name: bing images
     engine: bing_images
@@ -1438,7 +1437,6 @@ engines:
     engine: mwmbl
     # api_url: https://api.mwmbl.org
     shortcut: mwm
-    disabled: true
 
   - name: niconico
     engine: niconico
@@ -2187,7 +2185,6 @@ engines:
     content_query: Snippet
     categories: [general, web]
     shortcut: wib
-    disabled: true
     about:
       website: https://wiby.me/
 

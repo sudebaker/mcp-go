@@ -5,6 +5,7 @@ Generates Obsidian Canvas JSON format from text descriptions.
 Uses LLM if available, falls back to simple DSL parser.
 """
 
+import base64
 import json
 import sys
 import os
@@ -647,6 +648,9 @@ def parse_dsl_to_canvas(dsl: str, layout: str = "horizontal") -> dict:
 # the map source as long as the sentence was longer than 3 chars: a canvas of
 # junk nodes, 0 edges, `used_llm: true`. A connection-less answer is only
 # accepted when it is short enough to be a single label.
+# Límite de entrega acordado con el cliente MCP (Aristeo): 2 MiB por fichero.
+MAX_RESOURCE_BYTES = 2 * 1024 * 1024
+
 DSL_MAX_LABEL_WORDS = 8
 
 
@@ -828,11 +832,46 @@ def main() -> None:
 
         response_text += f"\n\n**JSON Canvas (first 1000 chars):**\n```json\n{canvas_json_str[:1000]}..."
 
+        # El canvas completo viaja como resource: el texto sólo lleva la
+        # descripción y las referencias, que no sirven para descargar el fichero.
+        canvas_blob_bytes = canvas_json_str.encode("utf-8")
+        if len(canvas_blob_bytes) > MAX_RESOURCE_BYTES:
+            write_response(
+                {
+                    "success": False,
+                    "request_id": request_id,
+                    "error": {
+                        "code": "ARTIFACT_TOO_LARGE",
+                        "message": (
+                            f"The generated canvas is {len(canvas_blob_bytes)} bytes "
+                            f"and the delivery limit is {MAX_RESOURCE_BYTES} bytes "
+                            "(2 MiB). Reduce the number of nodes or split the map; "
+                            "the file is not attached because the client would "
+                            "reject it."
+                        ),
+                    },
+                }
+            )
+            return
+
+        canvas_filename = f"canvas_{uuid.uuid4().hex[:12]}.canvas"
+        content_blocks = [
+            {"type": "text", "text": response_text},
+            {
+                "type": "resource",
+                "resource": {
+                    "uri": canvas_filename,
+                    "mimeType": "application/vnd.obsidian.canvas+json",
+                    "blob": base64.b64encode(canvas_blob_bytes).decode("utf-8"),
+                },
+            },
+        ]
+
         write_response(
             {
                 "success": True,
                 "request_id": request_id,
-                "content": [{"type": "text", "text": response_text}],
+                "content": content_blocks,
                 "structured_content": {
                     "canvas_json": canvas_json,
                     "layout": final_layout,

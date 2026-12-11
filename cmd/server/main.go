@@ -480,48 +480,24 @@ func createToolHandler(exec *executor.Executor, toolName string) server.ToolHand
 		if len(result.Content) > 0 {
 			contents := make([]mcp.Content, 0, len(result.Content))
 			for _, item := range result.Content {
-				switch item.Type {
-				case "text":
-					contents = append(contents, mcp.TextContent{
-						Type: "text",
-						Text: item.Text,
-					})
-				case "image":
-					contents = append(contents, mcp.ImageContent{
-						Type:     "image",
-						Data:     item.Data,
-						MIMEType: item.MIMEType,
-					})
-				case "resource":
-					if item.Resource != nil {
-						// Create embedded resource content for MCP
-						// Use TextResourceContents since we're sending base64 text
-						resourceContent := mcp.EmbeddedResource{
-							Type: "resource",
-							Resource: mcp.TextResourceContents{
-								URI:      item.Resource.URI,
-								MIMEType: item.Resource.MIMEType,
-								Text:     item.Resource.Text,
-							},
-						}
-						contents = append(contents, resourceContent)
-						log.Debug().
-							Str("tool", toolName).
-							Str("uri", item.Resource.URI).
-							Str("mime_type", item.Resource.MIMEType).
-							Int("text_length", len(item.Resource.Text)).
-							Msg("Returning resource content")
-					} else {
-						log.Warn().
-							Str("tool", toolName).
-							Msg("Resource type with nil resource field, skipping")
-					}
-				default:
+				content, ok := item.ToMCPContent()
+				if !ok {
 					log.Warn().
 						Str("tool", toolName).
 						Str("content_type", item.Type).
-						Msg("Unknown content type, skipping")
+						Msg("Content item without a usable payload, skipping")
+					continue
 				}
+				if item.Type == "resource" {
+					log.Debug().
+						Str("tool", toolName).
+						Str("uri", item.Resource.URI).
+						Str("mime_type", item.Resource.MIMEType).
+						Int("text_length", len(item.Resource.Text)).
+						Int("blob_length", len(item.Resource.Blob)).
+						Msg("Returning resource content")
+				}
+				contents = append(contents, content)
 			}
 			return &mcp.CallToolResult{
 				Content: contents,

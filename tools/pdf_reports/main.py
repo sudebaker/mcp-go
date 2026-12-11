@@ -23,14 +23,16 @@ from typing import Any
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from common.validators import validate_output_path
+from common.validators import resource_filename, validate_output_path
 from common.structured_logging import get_logger
 
 logger = get_logger(__name__, "pdf_reports")
 
 # El cliente MCP (Aristeo) descarga lo que venga en ``resource.blob``; una ruta
 # local del servidor no es un fichero para el usuario. Límite acordado con el
-# cliente: 2 MiB por fichero, hasta tres ficheros por resultado.
+# cliente: 2 MiB por FICHERO, hasta tres ficheros por resultado. Ojo: por el cable
+# viajan ~2,67 MB de Base64 (+33 %) en el peor caso admitido; el límite se mide
+# sobre el fichero, no sobre la cadena, y es el cliente quien lo aplica.
 MAX_RESOURCE_BYTES = 2 * 1024 * 1024
 
 try:
@@ -444,7 +446,7 @@ def main() -> None:
         pdf_base64 = base64.b64encode(pdf_content).decode("utf-8")
         # Nombre seguro, sin rutas: el ``uri`` de un resource es el nombre con el
         # que el cliente guarda/descarga el fichero, no la ruta del servidor.
-        resource_name = os.path.basename(str(output_path))
+        resource_name = resource_filename(str(output_path), ".pdf")
 
         response_content = [
             {
@@ -470,7 +472,6 @@ def main() -> None:
             "filename": resource_name,
             "mime_type": "application/pdf",
             "file_size": file_size,
-            "output_path": str(output_path),
         }
 
         write_response(

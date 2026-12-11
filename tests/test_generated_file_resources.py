@@ -118,6 +118,48 @@ def test_an_unreadable_pdf_fails_and_does_not_return_a_path(pdf_module, monkeypa
         "un fallo no puede ofrecer la ruta local como forma de obtener el fichero")
 
 
+def test_the_boundary_at_exactly_the_limit_is_delivered(pdf_module, monkeypatch):
+    """2 MiB exactos se entregan: el tope es el fichero, no el Base64 del cable."""
+    exact = b"%PDF-1.7 " + b"0" * (MAX_RESOURCE_BYTES - 9)
+
+    response = _run_pdf(pdf_module, monkeypatch, exact)
+
+    assert response["success"] is True
+    assert response["structured_content"]["file_size"] == MAX_RESOURCE_BYTES
+    blob = _resource_of(response)["blob"]
+    assert len(base64.b64decode(blob)) == MAX_RESOURCE_BYTES
+
+
+def test_the_pdf_structured_content_does_not_carry_the_server_path(pdf_module, monkeypatch):
+    response = _run_pdf(pdf_module, monkeypatch, b"%PDF-1.7 synthetic")
+
+    structured = response["structured_content"]
+    assert "output_path" not in structured, "la ruta absoluta del servidor no se publica"
+    assert structured["filename"].count("/") == 0
+
+
+# ── nombre de descarga seguro ─────────────────────────────────────────────
+
+@pytest.mark.parametrize("proposed,expected_suffix", [
+    ("../../etc/passwd", ".pdf"),
+    ("..\\..\\x.pdf", ".pdf"),
+    ("C:\\temp\\informe.pdf", ".pdf"),
+    ("informe.exe", ".pdf"),
+    ("a b\nc.pdf", ".pdf"),
+    ("llm_response_20261211_080600.pdf", ".pdf"),
+    ("x" * 400, ".canvas"),
+])
+def test_the_resource_name_is_a_safe_filename_with_the_forced_suffix(proposed, expected_suffix):
+    from common.validators import resource_filename
+
+    name = resource_filename(proposed, expected_suffix)
+
+    assert name.endswith(expected_suffix)
+    assert 1 <= len(name) <= 120
+    assert "/" not in name and "\\" not in name and ".." not in name
+    assert all(char.isalnum() or char in "._-" for char in name), name
+
+
 # ── canvas_diagram ────────────────────────────────────────────────────────
 
 def test_the_canvas_travels_as_a_resource_blob(monkeypatch):
@@ -142,6 +184,15 @@ def test_the_canvas_travels_as_a_resource_blob(monkeypatch):
     assert "nodes" in payload and "edges" in payload, (
         "el blob es el canvas completo, no un resumen")
     assert payload["nodes"], "el canvas sintético debe traer nodos"
+    text_block = next(block["text"] for block in captured["content"]
+                      if block["type"] == "text")
+    assert "**Saved to:**" not in text_block, (
+        "la ruta local no puede ofrecerse como forma de obtener el fichero")
+    assert "presigned" not in text_block.lower(), (
+        "una URL prefirmada es una credencial temporal: no se publica")
+    assert "http://" not in text_block and "https://" not in text_block
+    structured = captured["structured_content"]
+    assert "local_path" not in structured and "rustfs_url" not in structured
 
 
 def test_an_oversized_canvas_fails_with_a_useful_message(monkeypatch):
@@ -159,3 +210,4 @@ def test_an_oversized_canvas_fails_with_a_useful_message(monkeypatch):
     assert captured["success"] is False
     assert captured["error"]["code"] == "ARTIFACT_TOO_LARGE"
     assert "2 MiB" in captured["error"]["message"] or "limit" in captured["error"]["message"]
+    assert "content" not in captured

@@ -282,6 +282,39 @@ def sanitize_filename(filename: str, max_length: int = 255) -> str:
     return sanitized
 
 
+RESOURCE_NAME_MAX = 120
+_RESOURCE_NAME_DISALLOWED = re.compile(r"[^A-Za-z0-9._-]")
+
+
+def resource_filename(name: str, suffix: str) -> str:
+    """Nombre de descarga seguro para un ``resource`` de MCP.
+
+    ``os.path.basename`` sólo corta en POSIX: ``..\\..\\x.pdf`` atravesaba entero
+    hasta el cliente. Aquí se normalizan ambos separadores, se recorta el juego de
+    caracteres a ``[A-Za-z0-9._-]``, se colapsan los ``..`` y se **fuerza** el
+    sufijo esperado (``.pdf``, ``.canvas``), de modo que lo que el cliente guarda
+    es un nombre de fichero y no una ruta ni un ejecutable renombrado.
+
+    Args:
+        name: Nombre propuesto (puede ser una ruta completa del servidor).
+        suffix: Sufijo exigido, con punto o sin él (``.pdf``, ``canvas``).
+
+    Returns:
+        Nombre seguro, de 1 a 120 caracteres, con el sufijo pedido.
+    """
+
+    expected = suffix if suffix.startswith(".") else f".{suffix}"
+    candidate = os.path.basename(str(name or "").replace("\\", "/"))
+    candidate = _RESOURCE_NAME_DISALLOWED.sub("_", candidate)
+    candidate = candidate.replace("..", "_").lstrip("._-") or "resource"
+
+    stem, ext = os.path.splitext(candidate)
+    if ext.lower() != expected.lower():
+        stem = f"{stem}{ext}"
+    room = RESOURCE_NAME_MAX - len(expected)
+    return f"{(stem[:room] or 'resource')}{expected}"
+
+
 def validate_read_path(file_path: str, readonly_dir: str = "/data/input") -> Path:
     """
     Validate a path for READ-ONLY operations.

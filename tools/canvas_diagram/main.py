@@ -5,6 +5,7 @@ Generates Obsidian Canvas JSON format from text descriptions.
 Uses LLM if available, falls back to simple DSL parser.
 """
 
+import base64
 import json
 import sys
 import os
@@ -18,6 +19,7 @@ from typing import Any, Optional
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from common.safe_file_ops import SANDBOX_OUTPUT_DIR
+from common.validators import resource_filename
 from common.structured_logging import get_logger
 
 logger = get_logger(__name__, "canvas_diagram")
@@ -647,6 +649,9 @@ def parse_dsl_to_canvas(dsl: str, layout: str = "horizontal") -> dict:
 # the map source as long as the sentence was longer than 3 chars: a canvas of
 # junk nodes, 0 edges, `used_llm: true`. A connection-less answer is only
 # accepted when it is short enough to be a single label.
+# Límite de entrega acordado con el cliente MCP (Aristeo): 2 MiB por fichero.
+MAX_RESOURCE_BYTES = 2 * 1024 * 1024
+
 DSL_MAX_LABEL_WORDS = 8
 
 
@@ -738,7 +743,6 @@ def main() -> None:
             description, layout, llm_api_url, llm_model
         )
 
-        rustfs_url = None
         rustfs_bucket = None
         rustfs_key = None
         rustfs_saved = False
@@ -753,8 +757,15 @@ def main() -> None:
             if result.get("success"):
                 rustfs_bucket = result.get("bucket")
                 rustfs_key = result.get("key")
-                rustfs_url = result.get("url")
                 rustfs_saved = True
+                # La URL prefirmada es una credencial temporal (72 h): se registra
+                # que existe, nunca su valor. Para descargar basta bucket + key
+                # con la tool rustfs_storage.
+                logger.info(
+                    "Canvas stored in RustFS; presigned URL generated but not published",
+                    extra_data={"bucket": rustfs_bucket, "key": rustfs_key,
+                                "presigned": bool(result.get("url"))},
+                )
             else:
                 logger.warning(
                     "RustFS upload failed; falling back to the output dir",
@@ -815,33 +826,65 @@ def main() -> None:
                 f'`operation="download"`, `bucket="{rustfs_bucket}"`, '
                 f'`key="{rustfs_key}"`.\n\n'
             )
-            if rustfs_url:
-                response_text += (
-                    "**Optional presigned URL** (extra — only valid if that "
-                    "host:port is reachable from your client; it usually is "
-                    f"not): {rustfs_url}\n\n"
-                )
+            # La URL prefirmada es una credencial temporal (72 h): no se publica.
+            # Bucket + key y la tool rustfs_storage bastan para descargar.
         elif saved_path:
-            response_text += f"**Saved to:** `{saved_path}`\n\n"
+            # La ruta local no es descargable por el cliente y el issue prohíbe
+            # ofrecerla como forma de obtener el fichero: sólo va al log.
+            logger.info("Canvas saved locally", extra_data={"path": str(saved_path)})
 
         response_text += "**Preview:**\n" + "\n".join(preview_lines)
 
         response_text += f"\n\n**JSON Canvas (first 1000 chars):**\n```json\n{canvas_json_str[:1000]}..."
 
+        # El canvas completo viaja como resource: el texto sólo lleva la
+        # descripción y las referencias, que no sirven para descargar el fichero.
+        canvas_blob_bytes = canvas_json_str.encode("utf-8")
+        if len(canvas_blob_bytes) > MAX_RESOURCE_BYTES:
+            write_response(
+                {
+                    "success": False,
+                    "request_id": request_id,
+                    "error": {
+                        "code": "ARTIFACT_TOO_LARGE",
+                        "message": (
+                            f"The generated canvas is {len(canvas_blob_bytes)} bytes "
+                            f"and the delivery limit is {MAX_RESOURCE_BYTES} bytes "
+                            "(2 MiB). Reduce the number of nodes or split the map; "
+                            "the file is not attached because the client would "
+                            "reject it."
+                        ),
+                    },
+                }
+            )
+            return
+
+        canvas_filename = resource_filename(
+            f"canvas_{uuid.uuid4().hex[:12]}.canvas", ".canvas")
+        content_blocks = [
+            {"type": "text", "text": response_text},
+            {
+                "type": "resource",
+                "resource": {
+                    "uri": canvas_filename,
+                    "mimeType": "application/vnd.obsidian.canvas+json",
+                    "blob": base64.b64encode(canvas_blob_bytes).decode("utf-8"),
+                },
+            },
+        ]
+
         write_response(
             {
                 "success": True,
                 "request_id": request_id,
-                "content": [{"type": "text", "text": response_text}],
+                "content": content_blocks,
                 "structured_content": {
                     "canvas_json": canvas_json,
                     "layout": final_layout,
                     "node_count": len(canvas_json.get("nodes", [])),
                     "edge_count": len(canvas_json.get("edges", [])),
-                    "rustfs_url": rustfs_url,
                     "bucket": rustfs_bucket,
                     "key": rustfs_key,
-                    "local_path": saved_path,
                     "used_llm": used_llm,
                     "llm_fallback": llm_api_url is not None and not used_llm,
                 },

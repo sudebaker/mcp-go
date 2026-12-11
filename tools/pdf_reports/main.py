@@ -23,10 +23,17 @@ from typing import Any
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from common.validators import validate_output_path
+from common.validators import resource_filename, validate_output_path
 from common.structured_logging import get_logger
 
 logger = get_logger(__name__, "pdf_reports")
+
+# El cliente MCP (Aristeo) descarga lo que venga en ``resource.blob``; una ruta
+# local del servidor no es un fichero para el usuario. Límite acordado con el
+# cliente: 2 MiB por FICHERO, hasta tres ficheros por resultado. Ojo: por el cable
+# viajan ~2,67 MB de Base64 (+33 %) en el peor caso admitido; el límite se mide
+# sobre el fichero, no sobre la cadena, y es el cliente quien lo aplica.
+MAX_RESOURCE_BYTES = 2 * 1024 * 1024
 
 try:
     from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -393,30 +400,78 @@ def main() -> None:
             styles_css_path if styles_css_path.exists() else None,
         )
 
-        with open(output_path, "rb") as pdf_file:
-            pdf_content = pdf_file.read()
-            pdf_base64 = base64.b64encode(pdf_content).decode("utf-8")
+        try:
+            with open(output_path, "rb") as pdf_file:
+                pdf_content = pdf_file.read()
+        except OSError as read_error:
+            logger.error(
+                "Generated PDF cannot be read back",
+                extra_data={"path": str(output_path), "error": str(read_error)},
+            )
+            write_response(
+                {
+                    "success": False,
+                    "request_id": request_id,
+                    "error": {
+                        "code": "ARTIFACT_UNREADABLE",
+                        "message": (
+                            "The report was rendered but the PDF could not be read "
+                            "back, so there are no bytes to deliver to the client. "
+                            "No local path is returned in place of the file."
+                        ),
+                    },
+                }
+            )
+            return
+
+        file_size = len(pdf_content)
+        if file_size > MAX_RESOURCE_BYTES:
+            write_response(
+                {
+                    "success": False,
+                    "request_id": request_id,
+                    "error": {
+                        "code": "ARTIFACT_TOO_LARGE",
+                        "message": (
+                            f"The generated PDF is {file_size} bytes and the delivery "
+                            f"limit is {MAX_RESOURCE_BYTES} bytes (2 MiB). Reduce the "
+                            "report data or split it into several reports; the file is "
+                            "not attached because the client would reject it."
+                        ),
+                    },
+                }
+            )
+            return
+
+        pdf_base64 = base64.b64encode(pdf_content).decode("utf-8")
+        # Nombre seguro, sin rutas: el ``uri`` de un resource es el nombre con el
+        # que el cliente guarda/descarga el fichero, no la ruta del servidor.
+        resource_name = resource_filename(str(output_path), ".pdf")
 
         response_content = [
             {
                 "type": "text",
-                "text": f"Report generated successfully: {output_path}",
+                "text": (
+                    f"Report generated successfully: {resource_name} "
+                    f"(application/pdf, {file_size} bytes). The PDF is attached as a "
+                    "resource; use the resource blob, not a server path."
+                ),
             },
             {
                 "type": "resource",
                 "resource": {
-                    "uri": f"file://{output_path}",
+                    "uri": resource_name,
                     "mimeType": "application/pdf",
-                    "text": pdf_base64,
+                    "blob": pdf_base64,
                 },
             },
         ]
 
         structured_content = {
             "report_type": report_type,
-            "output_path": str(output_path),
-            "file_size": output_path.stat().st_size if output_path.exists() else 0,
-            "pdf_base64": pdf_base64,
+            "filename": resource_name,
+            "mime_type": "application/pdf",
+            "file_size": file_size,
         }
 
         write_response(

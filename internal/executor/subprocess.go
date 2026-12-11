@@ -26,9 +26,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +63,49 @@ type Executor struct {
 	// carries no authenticated identity. It mirrors MCP_AUTH_MODE=required and
 	// is set by the server once the keyring is known.
 	requireUserIdentity bool
+}
+
+// defaultMaxToolOutputBytes caps what one tool run may write to stdout (32 MiB).
+// A tool is untrusted code: without a ceiling a single answer can buffer
+// hundreds of megabytes in memory and push them through the transport. The
+// largest legitimate answer today is a 2 MiB file base64-encoded inside JSON.
+const defaultMaxToolOutputBytes = 32 << 20
+
+// errToolOutputTooLarge is returned by the capture buffer once the ceiling is
+// reached, which aborts the command and surfaces as a tool error.
+var errToolOutputTooLarge = errors.New("tool output exceeded the server limit")
+
+// cappedBuffer captures subprocess output up to a limit and refuses the rest.
+//
+// bytes.Buffer grows without bound: a tool answering with a huge blob (or a
+// compromised one writing forever) would be buffered whole before anything looks
+// at it. The writer stops accepting bytes at max, which makes cmd.Run fail and
+// lets the caller answer with a clear error instead of dying with the process.
+type cappedBuffer struct {
+	buf      bytes.Buffer
+	max      int
+	exceeded bool
+}
+
+func (c *cappedBuffer) Write(data []byte) (int, error) {
+	if c.buf.Len()+len(data) > c.max {
+		c.exceeded = true
+		return 0, errToolOutputTooLarge
+	}
+	return c.buf.Write(data)
+}
+
+func (c *cappedBuffer) String() string { return c.buf.String() }
+
+// maxToolOutputBytes is the ceiling from MCP_MAX_TOOL_OUTPUT_MB, or the default.
+func maxToolOutputBytes() int {
+	if raw := os.Getenv("MCP_MAX_TOOL_OUTPUT_MB"); raw != "" {
+		if megabytes, err := strconv.Atoi(raw); err == nil && megabytes > 0 {
+			return megabytes << 20
+		}
+		log.Warn().Str("value", raw).Msg("Ignoring MCP_MAX_TOOL_OUTPUT_MB, not a number")
+	}
+	return defaultMaxToolOutputBytes
 }
 
 // New creates a new Executor with no-op tracing enabled.
@@ -288,9 +333,10 @@ func (e *Executor) Execute(ctx context.Context, toolName string, arguments map[s
 	cmd.Dir = e.config.Execution.WorkingDir
 	cmd.Env = buildEnvironment(e.config.Execution.Environment)
 
-	var stdout, stderr bytes.Buffer
+	capped := &cappedBuffer{max: maxToolOutputBytes()}
+	var stderr bytes.Buffer
 	cmd.Stdin = bytes.NewReader(inputJSON)
-	cmd.Stdout = &stdout
+	cmd.Stdout = capped
 	cmd.Stderr = &stderr
 
 	log.Debug().
@@ -352,6 +398,29 @@ func (e *Executor) Execute(ctx context.Context, toolName string, arguments map[s
 		}, nil
 	}
 
+	if capped.exceeded {
+		tooLargeErr := fmt.Errorf(
+			"tool '%s' wrote more than %d bytes to stdout, which is the server limit; "+
+				"the answer was discarded instead of buffered",
+			toolName, capped.max,
+		)
+		span.RecordError(tooLargeErr)
+		span.SetAttribute("error_code", mcptypes.ErrorCodeExecutionFailed)
+		log.Error().
+			Str("tool", toolName).
+			Int("limit_bytes", capped.max).
+			Msg("Tool output exceeded the server limit")
+		return &ExecuteResult{
+			Success: false,
+			Error: &mcptypes.SubprocessError{
+				Code:    mcptypes.ErrorCodeExecutionFailed,
+				Message: tooLargeErr.Error(),
+				Details: stderrStr,
+			},
+			Stderr: stderrStr,
+		}, nil
+	}
+
 	if err != nil {
 		span.RecordError(err)
 		span.SetAttribute("error_code", mcptypes.ErrorCodeExecutionFailed)
@@ -366,7 +435,7 @@ func (e *Executor) Execute(ctx context.Context, toolName string, arguments map[s
 		}, nil
 	}
 
-	stdoutStr := strings.TrimSpace(stdout.String())
+	stdoutStr := strings.TrimSpace(capped.String())
 	if stdoutStr == "" {
 		noOutputErr := fmt.Errorf("subprocess produced no output")
 		span.RecordError(noOutputErr)

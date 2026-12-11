@@ -23,6 +23,7 @@ import (
 	"github.com/sudebaker/mcp-go/internal/config"
 	"github.com/sudebaker/mcp-go/internal/executor"
 	"github.com/sudebaker/mcp-go/internal/health"
+	mcptypes "github.com/sudebaker/mcp-go/internal/mcp"
 	"github.com/sudebaker/mcp-go/internal/prompts"
 	"github.com/sudebaker/mcp-go/internal/resources"
 	"github.com/sudebaker/mcp-go/internal/session"
@@ -476,36 +477,21 @@ func createToolHandler(exec *executor.Executor, toolName string) server.ToolHand
 			return mcp.NewToolResultError("Tool execution failed with no error details"), nil
 		}
 
-		// Convert content items to MCP content
-		if len(result.Content) > 0 {
-			contents := make([]mcp.Content, 0, len(result.Content))
-			for _, item := range result.Content {
-				content, ok := item.ToMCPContent()
-				if !ok {
-					log.Warn().
-						Str("tool", toolName).
-						Str("content_type", item.Type).
-						Msg("Content item without a usable payload, skipping")
-					continue
-				}
-				if item.Type == "resource" {
-					log.Debug().
-						Str("tool", toolName).
-						Str("uri", item.Resource.URI).
-						Str("mime_type", item.Resource.MIMEType).
-						Int("text_length", len(item.Resource.Text)).
-						Int("blob_length", len(item.Resource.Blob)).
-						Msg("Returning resource content")
-				}
-				contents = append(contents, content)
+		// Convert content items to MCP content. The builder fails the call when
+		// nothing usable survives: a "success" with no file attached is the bug
+		// this path was fixed for.
+		for _, item := range result.Content {
+			if item.Type == "resource" && item.Resource != nil {
+				log.Debug().
+					Str("tool", toolName).
+					Str("uri", item.Resource.URI).
+					Str("mime_type", item.Resource.MIMEType).
+					Int("text_length", len(item.Resource.Text)).
+					Int("blob_length", len(item.Resource.Blob)).
+					Msg("Returning resource content")
 			}
-			return &mcp.CallToolResult{
-				Content: contents,
-			}, nil
 		}
-
-		// Default to empty text result
-		return mcp.NewToolResultText(""), nil
+		return mcptypes.CallToolResult(result.Content)
 	}
 }
 

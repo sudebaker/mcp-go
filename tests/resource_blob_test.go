@@ -19,7 +19,8 @@ import (
 // payload, and the handler could only emit TextResourceContents.
 func TestAResourceWithABlobSurvivesTheWholeServerPath(t *testing.T) {
 	// No request_id on purpose: the executor stamps its own, and repeating a
-	// fixed one only makes the run log a mismatch warning.
+	// fixed one only makes the run log a mismatch warning. The URI carries a
+	// server path on purpose: the server must hand the client the base name.
 	payload := `{"success":true,"content":[{"type":"resource","resource":{"uri":"file:///data/reports/reporte.pdf","mimeType":"application/pdf","blob":"JVBERi0xLjcgZnJvbSBhIHRvb2w="}}]}`
 
 	cfg := &config.Config{
@@ -50,8 +51,9 @@ func TestAResourceWithABlobSurvivesTheWholeServerPath(t *testing.T) {
 	require.NotNil(t, result.Content[0].Resource, "the blob was dropped on the way in")
 	require.Equal(t, "JVBERi0xLjcgZnJvbSBhIHRvb2w=", result.Content[0].Resource.Blob)
 
-	content, ok := result.Content[0].ToMCPContent()
-	require.True(t, ok)
+	content, err := result.Content[0].ToMCPContent()
+	require.NoError(t, err)
+	require.NotNil(t, content)
 
 	embedded, isEmbedded := content.(mcplib.EmbeddedResource)
 	require.True(t, isEmbedded, "got %T", content)
@@ -59,5 +61,5 @@ func TestAResourceWithABlobSurvivesTheWholeServerPath(t *testing.T) {
 	require.True(t, isBlob, "a base64 resource must reach the client as a blob, got %T", embedded.Resource)
 	require.Equal(t, "JVBERi0xLjcgZnJvbSBhIHRvb2w=", blob.Blob)
 	require.Equal(t, "application/pdf", blob.MIMEType)
-	require.Equal(t, "file:///data/reports/reporte.pdf", blob.URI)
+	require.Equal(t, "reporte.pdf", blob.URI, "a server path must never reach the client")
 }

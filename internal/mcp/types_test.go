@@ -88,3 +88,53 @@ func TestSubprocessError_MarshalDetailsRemainsString(t *testing.T) {
 		t.Errorf("round trip changed the error: %s", b)
 	}
 }
+
+// Regression test for the generated-files issue: a tool answered with
+//
+//	{"type":"resource","resource":{"uri":"file:///data/x.pdf",
+//	 "mimeType":"application/pdf","blob":"JVBERi0="}}
+//
+// and ResourceContent had no Blob field, so encoding/json dropped the payload
+// and the client received a resource with only a uri. The exact wire payload
+// must decode with the base64 intact and the text still empty.
+func TestSubprocessResponse_KeepsTheBlobOfAResource(t *testing.T) {
+	stdout := `{"success":true,"request_id":"req-blob","content":[{"type":"resource","resource":{"uri":"file:///data/reports/x.pdf","mimeType":"application/pdf","blob":"JVBERi0xLjcgZnJvbSBhIHRvb2w="}}]}`
+
+	var resp SubprocessResponse
+	if err := json.Unmarshal([]byte(stdout), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Content) != 1 {
+		t.Fatalf("expected 1 content item, got %d", len(resp.Content))
+	}
+	resource := resp.Content[0].Resource
+	if resource == nil {
+		t.Fatal("expected the resource to be parsed")
+	}
+	if resource.Blob != "JVBERi0xLjcgZnJvbSBhIHRvb2w=" {
+		t.Errorf("the blob was dropped or altered: got %q", resource.Blob)
+	}
+	if resource.Text != "" {
+		t.Errorf("a binary resource must not carry text, got %q", resource.Text)
+	}
+	if resource.MIMEType != "application/pdf" {
+		t.Errorf("mimeType = %q", resource.MIMEType)
+	}
+}
+
+// A text resource keeps working exactly as before.
+func TestSubprocessResponse_KeepsATextResource(t *testing.T) {
+	stdout := `{"success":true,"request_id":"req-text","content":[{"type":"resource","resource":{"uri":"canvas://diagram","mimeType":"text/plain","text":"graph TD; A-->B;"}}]}`
+
+	var resp SubprocessResponse
+	if err := json.Unmarshal([]byte(stdout), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	resource := resp.Content[0].Resource
+	if resource == nil || resource.Text != "graph TD; A-->B;" {
+		t.Fatalf("the text resource did not round-trip: %+v", resource)
+	}
+	if resource.Blob != "" {
+		t.Errorf("a text resource must not carry a blob, got %q", resource.Blob)
+	}
+}

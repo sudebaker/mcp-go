@@ -23,6 +23,7 @@ import (
 	"github.com/sudebaker/mcp-go/internal/config"
 	"github.com/sudebaker/mcp-go/internal/executor"
 	"github.com/sudebaker/mcp-go/internal/health"
+	mcptypes "github.com/sudebaker/mcp-go/internal/mcp"
 	"github.com/sudebaker/mcp-go/internal/prompts"
 	"github.com/sudebaker/mcp-go/internal/resources"
 	"github.com/sudebaker/mcp-go/internal/session"
@@ -476,60 +477,21 @@ func createToolHandler(exec *executor.Executor, toolName string) server.ToolHand
 			return mcp.NewToolResultError("Tool execution failed with no error details"), nil
 		}
 
-		// Convert content items to MCP content
-		if len(result.Content) > 0 {
-			contents := make([]mcp.Content, 0, len(result.Content))
-			for _, item := range result.Content {
-				switch item.Type {
-				case "text":
-					contents = append(contents, mcp.TextContent{
-						Type: "text",
-						Text: item.Text,
-					})
-				case "image":
-					contents = append(contents, mcp.ImageContent{
-						Type:     "image",
-						Data:     item.Data,
-						MIMEType: item.MIMEType,
-					})
-				case "resource":
-					if item.Resource != nil {
-						// Create embedded resource content for MCP
-						// Use TextResourceContents since we're sending base64 text
-						resourceContent := mcp.EmbeddedResource{
-							Type: "resource",
-							Resource: mcp.TextResourceContents{
-								URI:      item.Resource.URI,
-								MIMEType: item.Resource.MIMEType,
-								Text:     item.Resource.Text,
-							},
-						}
-						contents = append(contents, resourceContent)
-						log.Debug().
-							Str("tool", toolName).
-							Str("uri", item.Resource.URI).
-							Str("mime_type", item.Resource.MIMEType).
-							Int("text_length", len(item.Resource.Text)).
-							Msg("Returning resource content")
-					} else {
-						log.Warn().
-							Str("tool", toolName).
-							Msg("Resource type with nil resource field, skipping")
-					}
-				default:
-					log.Warn().
-						Str("tool", toolName).
-						Str("content_type", item.Type).
-						Msg("Unknown content type, skipping")
-				}
+		// Convert content items to MCP content. The builder fails the call when
+		// nothing usable survives: a "success" with no file attached is the bug
+		// this path was fixed for.
+		for _, item := range result.Content {
+			if item.Type == "resource" && item.Resource != nil {
+				log.Debug().
+					Str("tool", toolName).
+					Str("uri", item.Resource.URI).
+					Str("mime_type", item.Resource.MIMEType).
+					Int("text_length", len(item.Resource.Text)).
+					Int("blob_length", len(item.Resource.Blob)).
+					Msg("Returning resource content")
 			}
-			return &mcp.CallToolResult{
-				Content: contents,
-			}, nil
 		}
-
-		// Default to empty text result
-		return mcp.NewToolResultText(""), nil
+		return mcptypes.CallToolResult(result.Content)
 	}
 }
 

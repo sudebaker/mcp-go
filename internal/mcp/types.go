@@ -41,11 +41,21 @@ type ContentItem struct {
 	Resource *ResourceContent `json:"resource,omitempty"`
 }
 
-// ResourceContent represents a resource (file, PDF, etc.) in the response
+// ResourceContent represents a resource (file, PDF, etc.) in the response.
+//
+// A resource carries its payload in exactly one of Text or Blob: Text for
+// something a model can read (a diagram canvas rendered to text, a small note)
+// and Blob for a binary file, base64-encoded by the tool. Without Blob the field
+// was silently dropped by encoding/json on the way in, so a tool that answered
+// with a PDF produced a resource with neither payload and the client had nothing
+// to download.
 type ResourceContent struct {
 	URI      string `json:"uri"`
 	MIMEType string `json:"mimeType,omitempty"`
 	Text     string `json:"text,omitempty"`
+	// Blob is the base64 alphabet (RFC 4648 §4) of the binary payload, as the
+	// MCP specification requires for blob resource contents.
+	Blob string `json:"blob,omitempty"`
 }
 
 // SubprocessError represents an error from a Python script

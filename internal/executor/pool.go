@@ -229,7 +229,7 @@ func (p *ProcessPool) startProcess(ctx context.Context, toolName string) (*proce
 	slot := &processSlot{
 		cmd:      cmd,
 		stdin:    stdin,
-		stdout:   bufio.NewScanner(stdout),
+		stdout:   newPoolScanner(stdout),
 		stderr:   &stderr,
 		inUse:    true,
 		lastUsed: time.Now(),
@@ -240,6 +240,17 @@ func (p *ProcessPool) startProcess(ctx context.Context, toolName string) (*proce
 	log.Info().Str("tool", toolName).Int("pool_size", len(p.pool[toolName])+1).
 		Msg("Started persistent process")
 	return slot, nil
+}
+
+// newPoolScanner reads one JSON line per answer from a pooled tool.
+//
+// bufio.Scanner stops at 64 KiB per line by default, so a tool answering with a
+// base64 blob (a generated PDF, a canvas) died with "token too long". The buffer
+// now follows the same ceiling as the one-shot path.
+func newPoolScanner(reader io.Reader) *bufio.Scanner {
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 64*1024), maxToolOutputBytes())
+	return scanner
 }
 
 // Execute runs a tool using a pooled subprocess.

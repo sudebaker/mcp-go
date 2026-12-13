@@ -473,14 +473,23 @@ services:
   searxng:
     image: searxng/searxng:latest
     container_name: searxng
+    # The image reads the instance secret ONLY from the rendered settings file
+    # (the stock entrypoint ignores the environment), so the compose feeds it
+    # through the render entrypoint instead of trusting a value in the repo.
+    entrypoint: ["/bin/sh", "/usr/local/searxng/render-entrypoint.sh"]
     environment:
       - BASE_URL=http://searxng:8080
       - INSTANCE_NAME=SearXNG-MCP
+      # Instance secret (session/limiter signing). Lives in deployments/.env,
+      # outside git. Rotated 2026-12-13 after a plaintext key shipped in
+      # searxng-settings.yml (see hallazgos.md).
+      - SEARXNG_SECRET=*** is required - generate with openssl rand -hex 32}
     dns:
       - 8.8.8.8
       - 1.1.1.1
     volumes:
-      - ./searxng-settings.yml:/etc/searxng/settings.yml:ro
+      - ./searxng-settings.yml:/etc/searxng/settings.yml.src:ro
+      - ./scripts/searxng-entrypoint.sh:/usr/local/searxng/render-entrypoint.sh:ro
     networks:
       - mcp-external
     restart: unless-stopped

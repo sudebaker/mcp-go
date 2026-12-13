@@ -31,7 +31,11 @@ search:
     - json
 
 server:
-  secret_key: "uOuutp0sI7tM0OkM4DLcXnIr3BpNUN"
+  # The instance secret is rendered at boot from the SEARXNG_SECRET
+  # environment variable (see deployments/scripts/searxng-entrypoint.sh):
+  # the value lives in deployments/.env, outside git — never commit it.
+  # A plaintext key previously committed here was rotated 2026-12-13.
+  secret_key: "@SEARXNG_SECRET@"
   method: POST
   limiter: false
   public_instance: false

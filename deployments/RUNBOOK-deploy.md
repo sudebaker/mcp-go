@@ -348,3 +348,42 @@ recrear el volumen `whisper-models` si se había borrado. Nada de datos en juego
 whisper no persiste nada. Alternativa más rápida si el problema es el modelo:
 `WHISPER_IMAGE_TAG=<tag-anterior>` en `.env` + `docker compose up -d whisper`
 (las imágenes viejas se quedan locales; borrarlas no es urgente).
+
+## 8. SearXNG instance secret (rendered at boot, never committed)
+
+The SearXNG image reads the instance secret only from
+`/etc/searxng/settings.yml`: the stock entrypoint ignores the environment and,
+with no settings file, it generates a throwaway random one from its own
+template. Verified on image 2026.10.19-62366b05: `settings.template.yml`
+carries a stale comment claiming the value "Is overwritten by
+${SEARXNG_SECRET}", but no boot path honors that variable. The stack does:
+
+1. mounts `deployments/searxng-settings.yml` (secret placeholder
+   `@SEARXNG_SECRET@`) as `/etc/searxng/settings.yml.src`,
+2. runs `deployments/scripts/searxng-entrypoint.sh` as the container
+   entrypoint: it fails fast unless `SEARXNG_SECRET` is 64 lowercase hex
+   chars, expands the placeholder into `/etc/searxng/settings.yml`, and execs
+   the stock entrypoint.
+
+The compose passes `SEARXNG_SECRET` from `deployments/.env` (outside git,
+never in the repo) with a required marker, and `preflight-env.sh` rejects a
+missing or placeholder value. The value that this replaced (a plaintext key in
+`searxng-settings.yml`, left in the git history) is considered burned and was
+rotated on 2026-12-13.
+
+### Rotate
+
+```bash
+openssl rand -hex 32    # the hex value goes to deployments/.env only
+# set SEARXNG_SECRET=<the hex value> in deployments/.env (outside git)
+# on the deploy host:
+docker compose up -d searxng    # recreates the container, re-renders settings
+```
+
+### Gate real
+
+```bash
+# no plaintext placeholder left, container healthy:
+docker exec searxng sh -c 'grep -c "@SEARXNG_SECRET@" /etc/searxng/settings.yml' # must print 0
+docker exec searxng sh -c 'wget -q --spider http://localhost:8080/healthz && echo ok'
+```

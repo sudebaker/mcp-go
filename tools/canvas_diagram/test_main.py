@@ -17,6 +17,7 @@ What is pinned here:
 loaded, so these tests run in the CI python job without installing anything.
 """
 
+import base64
 import importlib.util
 import json
 import sys
@@ -233,12 +234,11 @@ def test_fallback_save_writes_real_canvas_json_in_sandbox_output_dir(monkeypatch
 
     payload = captured[0]
     assert payload["success"] is True
-    local_path = payload["structured_content"]["local_path"]
-    assert local_path is not None, "no RustFS and no save_path: the file must still be saved"
-    saved = Path(local_path)
-    assert str(tmp_path) in str(local_path), f"saved outside the sandbox output dir: {local_path}"
-    assert saved.exists(), f"fallback save did not produce the file: {local_path}"
+    assert "local_path" not in payload["structured_content"]
+    (saved,) = tmp_path.glob("*.canvas")
     stored = json.loads(saved.read_text())
+    resource = payload["content"][1]["resource"]
+    assert json.loads(base64.b64decode(resource["blob"])) == stored
     assert [node["text"] for node in stored["nodes"]] == ["Login", "Panel"]
 
 

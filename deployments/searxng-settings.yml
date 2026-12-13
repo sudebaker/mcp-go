@@ -1,8 +1,23 @@
-# SearXNG - instancia zeromcp
-# use_default_settings hereda el catalogo completo de la imagen (358 motores);
-# aqui solo se sobreescribe lo nuestro, asi las actualizaciones de la imagen
-# traen motores nuevos sin volver a copiar el settings.yml entero.
-use_default_settings: true
+# SearXNG settings for the zeromcp stack.
+#
+# The image catalog is inherited whole via use_default_settings, and
+# `use_default_settings.engines.keep_only` lists the engine NAMES to keep
+# (plain strings, per settings_loader.update_settings). Only general-purpose
+# WEB search engines are kept: every non-web vertical (package registries,
+# code forges, CVE/citation/media engines) and every non-Hispanic search
+# engine (Yandex, Baidu, Naver, ...) is dropped, so research queries no longer
+# surface menus in other languages or dictionary-only pages. Aggregation stays
+# in Spanish: the caller passes language=es-ES on every request.
+use_default_settings:
+  engines:
+    keep_only:
+      - google
+      - bing
+      - duckduckgo
+      - brave
+      - qwant
+      - wikipedia
+      - wikidata
 
 general:
   instance_name: "SearXNG"
@@ -24,134 +39,18 @@ server:
 outgoing:
   pool_maxsize: 20
 
+# Explicit enablement so the active set does not depend on the image's own
+# defaults (an engine that the image ships disabled stays off otherwise).
 engines:
+  - name: google
+    disabled: false
   - name: bing
     disabled: false
-  - name: mwmbl
+  - name: duckduckgo
     disabled: false
-  - name: wiby
+  - name: brave
     disabled: false
-  - name: marginalia
-    disabled: false
-  - name: yandex
-    disabled: false
-  - name: baidu
-    disabled: false
-  - name: quark
-    disabled: false
-  - name: seznam
-    disabled: false
-  - name: naver
-    disabled: false
-  - name: yacy
-    disabled: false
-  - name: wikimini
-    disabled: false
-  - name: gitlab
-    disabled: false
-  - name: bitbucket
-    disabled: false
-  - name: gitea.com
-    disabled: false
-  - name: sourcehut
-    disabled: false
-  - name: codeberg
-    disabled: false
-  - name: npm
-    disabled: false
-  - name: crates.io
-    disabled: false
-  - name: packagist
-    disabled: false
-  - name: pub.dev
-    disabled: false
-  - name: lib.rs
-    disabled: false
-  - name: pkg.go.dev
-    disabled: false
-  - name: rubygems
-    disabled: false
-  - name: metacpan
-    disabled: false
-  - name: microsoft learn
-    disabled: false
-  - name: national vulnerability database
-    disabled: false
-  - name: repology
-    disabled: false
-  - name: huggingface
-    disabled: false
-  - name: huggingface datasets
-    disabled: false
-  - name: huggingface spaces
-    disabled: false
-  - name: openalex
-    disabled: false
-  - name: crossref
-    disabled: false
-  - name: hackernews
-    disabled: false
-  - name: lobste.rs
-    disabled: false
-  - name: imdb
-    disabled: false
-  - name: rottentomatoes
-    disabled: false
-  - name: tmdb
-    disabled: false
-  - name: steam
-    disabled: false
-  - name: fdroid
-    disabled: false
-  - name: apk mirror
-    disabled: false
-  - name: pixabay images
-    disabled: false
-  - name: pixabay videos
-    disabled: false
-  - name: peertube
-    disabled: false
-  - name: rumble
-    disabled: false
-  - name: odysee
-    disabled: false
-  - name: media.ccc.de
-    disabled: false
-  - name: deezer
-    disabled: false
-  - name: apple maps
-    disabled: false
-  - name: wikibooks
-    disabled: false
-  - name: wikiquote
-    disabled: false
-  - name: wikisource
-    disabled: false
-  - name: wikiversity
-    disabled: false
-  - name: wikivoyage
-    disabled: false
-  - name: wikispecies
-    disabled: false
-  - name: openlibrary
-    disabled: false
-  - name: openclipart
-    disabled: false
-  - name: yandex images
-    disabled: false
-  - name: yandex music
-    disabled: false
-  - name: naver images
-    disabled: false
-  - name: naver news
-    disabled: false
-  - name: naver videos
-    disabled: false
-  - name: baidu images
-    disabled: false
-  - name: baidu kaifa
-    disabled: false
-  - name: quark images
+  - name: qwant
     disabled: false
   - name: wikipedia
     display_type: ["infobox", "list"]

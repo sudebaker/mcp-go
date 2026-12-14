@@ -9,8 +9,7 @@ cannot work. Pinned here:
    carries the internal reference (bucket + key) plus the ``rustfs_storage``
    download how-to — the tool does NOT fail;
 2. without ``RUSTFS_PUBLIC_URL`` no http:// URL promising a download appears;
-3. with ``RUSTFS_PUBLIC_URL`` set, the presigned URL is included as an extra
-   explicitly marked as conditional;
+3. with ``RUSTFS_PUBLIC_URL`` set, the response still omits the signed URL;
 4. anti-drift: the bucket/key reference is always present when the canvas
    lands in RustFS, with or without the public URL.
 
@@ -111,12 +110,12 @@ def test_without_public_url_upload_does_not_fail_and_returns_reference(monkeypat
     assert "rustfs_storage" in text and "download" in text, (
         "the response must say how to download via rustfs_storage"
     )
-    assert sc["rustfs_url"] is None
+    assert "rustfs_url" not in sc
     # Without the public URL no http(s):// download URL may be promised.
     assert "http://" not in text and "https://" not in text
 
 
-def test_with_public_url_the_url_is_included_as_a_conditional_extra(monkeypatch):
+def test_with_public_url_the_signed_url_is_not_published(monkeypatch):
     module = load_tool(monkeypatch)
     monkeypatch.setenv("RUSTFS_PUBLIC_URL", PUBLIC_BASE)
 
@@ -125,13 +124,10 @@ def test_with_public_url_the_url_is_included_as_a_conditional_extra(monkeypatch)
     text = payload["content"][0]["text"]
     sc = payload["structured_content"]
 
-    rewritten = PRESIGNED_INTERNAL.replace("http://rustfs:9000", PUBLIC_BASE)
-    assert rewritten in text
-    assert sc["rustfs_url"] == rewritten
-    assert "Optional presigned URL" in text
-    assert "only valid" in text, "the extra URL must be marked as conditional"
-    # The internal reference stays the primary handle: the how-to comes first.
-    assert text.index("rustfs_storage") < text.index("Optional presigned URL")
+    assert "rustfs_url" not in sc
+    assert "X-Amz-Signature" not in text
+    assert PUBLIC_BASE not in text
+    assert "rustfs_storage" in text
 
 
 @pytest.mark.parametrize("public_url", [None, PUBLIC_BASE])
@@ -166,9 +162,9 @@ def test_real_upload_failure_still_falls_back_to_local_save(monkeypatch, tmp_pat
     sc = payload["structured_content"]
     assert payload["success"] is True
     assert sc["bucket"] is None and sc["key"] is None
-    assert sc["local_path"] is not None, "a failed upload must fall back to disk"
-    assert str(tmp_path) in sc["local_path"]
-    assert Path(sc["local_path"]).exists()
+    assert "local_path" not in sc
+    (saved,) = tmp_path.glob("*.canvas")
+    assert json.loads(saved.read_text()) == sc["canvas_json"]
 
 
 if __name__ == "__main__":

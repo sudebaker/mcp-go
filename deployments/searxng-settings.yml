@@ -15,6 +15,7 @@ use_default_settings:
       - bing
       - duckduckgo
       - brave
+      - braveapi
       - qwant
       - wikipedia
       - wikidata
@@ -42,6 +43,8 @@ server:
 
 outgoing:
   pool_maxsize: 20
+  # tope duro: 10s de espera por motores caidos era el 90% de la latencia
+  max_request_timeout: 4.0
 
 # Explicit enablement so the active set does not depend on the image's own
 # defaults (an engine that the image ships disabled stays off otherwise).
@@ -60,3 +63,10 @@ engines:
     display_type: ["infobox", "list"]
   - name: wikidata
     display_type: ["infobox", "list"]
+  # Brave Search API: la clave se renderiza al arrancar desde BRAVE_API_KEY
+  # (deployments/.env, fuera de git). El motor 'brave' que scrapea la web se
+  # queda con 429, este usa la API oficial.
+  - name: braveapi
+    disabled: false
+    inactive: false
+    api_key: "@BRAVE_API_KEY@"

@@ -21,6 +21,12 @@ if ! printf '%s' "$secret" | grep -Eq '^[0-9a-f]{64}$'; then
 fi
 # The placeholder is @-delimited and the value is hex, so no sed metacharacter
 # can appear on either side of the substitution.
-sed -e "s|@SEARXNG_SECRET@|$secret|" /etc/searxng/settings.yml.src > /etc/searxng/settings.yml
+
+brave="${BRAVE_API_KEY:-}"
+if [ -z "$brave" ]; then
+    echo "BRAVE_API_KEY is required (deployments/.env)" >&2
+    exit 1
+fi
+sed -e "s|@SEARXNG_SECRET@|$secret|" -e "s|@BRAVE_API_KEY@|$brave|" /etc/searxng/settings.yml.src > /etc/searxng/settings.yml
 unset secret
 exec /usr/local/searxng/entrypoint.sh

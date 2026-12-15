@@ -67,6 +67,6 @@ engines:
   # (deployments/.env, fuera de git). El motor 'brave' que scrapea la web se
   # queda con 429, este usa la API oficial.
   - name: braveapi
-    disabled: false
-    inactive: false
+    disabled: @BRAVE_API_DISABLED@
+    inactive: @BRAVE_API_DISABLED@
     api_key: "@BRAVE_API_KEY@"

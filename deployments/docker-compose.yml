@@ -484,7 +484,7 @@ services:
       # outside git. Rotated 2026-12-13 after a plaintext key shipped in
       # searxng-settings.yml (see hallazgos.md).
       - SEARXNG_SECRET=${SEARXNG_SECRET:?SEARXNG_SECRET is required - generate with openssl rand -hex 32}
-      - BRAVE_API_KEY=${BRAVE_API_KEY:?BRAVE_API_KEY is required (deployments/.env)}
+      - BRAVE_API_KEY=${BRAVE_API_KEY:-}
     dns:
       - 8.8.8.8
       - 1.1.1.1

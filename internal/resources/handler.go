@@ -27,19 +27,23 @@ func NewResourceHandler(manager *ResourceManager, mcpServer *server.MCPServer) *
 // RegisterHandler registers the read handler on the MCP server without any resources.
 // Resources are registered per-user-initialization via RegisterForSession.
 func (h *ResourceHandler) RegisterHandler() {
-	h.server.SetResources()
+	// Global resources belong to the server, not to this per-session handler.
 	log.Info().Msg("Registered MCP resource read handler")
 }
 
 // RegisterForSession lists all resources for a session's user and registers them
-// on the MCP server, replacing any previous registrations.
+// on that session only, preserving global and other sessions' resources.
 func (h *ResourceHandler) RegisterForSession(ctx context.Context, sessionID string) ([]mcp.Resource, error) {
+	sess, ok := server.ClientSessionFromContext(ctx).(server.SessionWithResources)
+	if !ok || sess.SessionID() != sessionID {
+		return nil, fmt.Errorf("session cannot register resources")
+	}
 	resources, err := h.manager.ListForUser(ctx, sessionID, "")
 	if err != nil {
 		return nil, fmt.Errorf("list resources: %w", err)
 	}
 
-	serverResources := make([]server.ServerResource, 0, len(resources))
+	serverResources := make(map[string]server.ServerResource, len(resources))
 	mcpResources := make([]mcp.Resource, 0, len(resources))
 	for _, r := range resources {
 		mr := mcp.Resource{
@@ -48,13 +52,13 @@ func (h *ResourceHandler) RegisterForSession(ctx context.Context, sessionID stri
 			MIMEType: r.MIMEType,
 		}
 		mcpResources = append(mcpResources, mr)
-		serverResources = append(serverResources, server.ServerResource{
+		serverResources[mr.URI] = server.ServerResource{
 			Resource: mr,
 			Handler:  h.ReadHandler,
-		})
+		}
 	}
 
-	h.server.SetResources(serverResources...)
+	sess.SetSessionResources(serverResources)
 	log.Info().Int("count", len(resources)).Msg("Registered MCP resources for session")
 	return mcpResources, nil
 }

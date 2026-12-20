@@ -1,0 +1,82 @@
+--- a/server/server.go
++++ b/server/server.go
+@@ -206,7 +206,25 @@
+ 
+ // MCPServer implements a Model Context Protocol server that can handle various types of requests
+ // including resources, prompts, and tools.
++// ExtensionHandler receives the raw JSON-RPC params of a modern request.
++type ExtensionHandler func(context.Context, json.RawMessage) (any, error)
++
++// WithExtensionMethods installs custom modern-only methods at construction.
++// Core methods always take precedence over extension methods.
++func WithExtensionMethods(methods map[mcp.MCPMethod]ExtensionHandler) ServerOption {
++	return func(s *MCPServer) {
++		s.extensionMethods = make(map[mcp.MCPMethod]ExtensionHandler, len(methods))
++		for method, handler := range methods {
++			if handler == nil || method == "" {
++				panic("invalid extension method")
++			}
++			s.extensionMethods[method] = handler
++		}
++	}
++}
++
+ type MCPServer struct {
++	extensionMethods map[mcp.MCPMethod]ExtensionHandler
+ 	// Separate mutexes for different resource types
+ 	resourcesMu            sync.RWMutex
+ 	resourceMiddlewareMu   sync.RWMutex
+@@ -1406,6 +1424,9 @@
+ 	request mcp.InitializeRequest,
+ ) (*mcp.InitializeResult, *requestError) {
+ 	capabilities := s.serverCapabilitiesSnapshot()
++	// Skills is modern-only; the legacy handshake must not advertise it.
++	capabilities.Extensions = maps.Clone(capabilities.Extensions)
++	delete(capabilities.Extensions, "io.modelcontextprotocol/skills")
+ 
+ 	result := mcp.InitializeResult{
+ 		ProtocolVersion: s.protocolVersion(request.Params.ProtocolVersion),
+--- a/server/request_handler.go
++++ b/server/request_handler.go
+@@ -746,6 +746,19 @@
+ 		s.hooks.afterComplete(ctx, baseMessage.ID, &request, result)
+ 		return createResponse(baseMessage.ID, *result)
+ 	default:
++		if handler := s.extensionMethods[baseMessage.Method]; protocolInfo.Modern && handler != nil {
++			var request struct {
++				Params json.RawMessage `json:"params"`
++			}
++			if err := json.Unmarshal(message, &request); err != nil {
++				return createErrorResponse(baseMessage.ID, mcp.INVALID_PARAMS, "Invalid extension params")
++			}
++			result, err := handler(ctx, request.Params)
++			if err != nil {
++				return handlerError(ctx, baseMessage.ID, err).ToJSONRPCError()
++			}
++			return createResponse(baseMessage.ID, result)
++		}
+ 		return createErrorResponse(
+ 			baseMessage.ID,
+ 			mcp.METHOD_NOT_FOUND,
+--- a/server/internal/gen/request_handler.go.tmpl
++++ b/server/internal/gen/request_handler.go.tmpl
+@@ -262,6 +262,19 @@
+ 		{{ if .ResultIsAny }}return createResponse(baseMessage.ID, result){{ else }}return createResponse(baseMessage.ID, *result){{ end }}
+ 	{{- end }}
+ 	default:
++		if handler := s.extensionMethods[baseMessage.Method]; protocolInfo.Modern && handler != nil {
++			var request struct {
++				Params json.RawMessage `json:"params"`
++			}
++			if err := json.Unmarshal(message, &request); err != nil {
++				return createErrorResponse(baseMessage.ID, mcp.INVALID_PARAMS, "Invalid extension params")
++			}
++			result, err := handler(ctx, request.Params)
++			if err != nil {
++				return handlerError(ctx, baseMessage.ID, err).ToJSONRPCError()
++			}
++			return createResponse(baseMessage.ID, result)
++		}
+ 		return createErrorResponse(
+ 			baseMessage.ID,
+ 			mcp.METHOD_NOT_FOUND,

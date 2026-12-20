@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -63,6 +64,7 @@ func newIdentityHarness(t *testing.T, tokens map[string]string) *identityHarness
 	store := session.New()
 
 	hooks := &server.Hooks{}
+	auth.InstallSessionGuard(hooks, store)
 	hooks.AddAfterInitialize(func(ctx context.Context, id any, _ *mcp.InitializeRequest, _ *mcp.InitializeResult) {
 		sess := server.ClientSessionFromContext(ctx)
 		if sess == nil {
@@ -103,7 +105,7 @@ func newIdentityHarness(t *testing.T, tokens map[string]string) *identityHarness
 	// Handler() returns the bare Streamable HTTP handler; the production mux
 	// wraps it with body limit → CORS → auth → rate limit, so the test must go
 	// through the same chain to exercise the identity bound by the keyring.
-	ts := httptest.NewServer(srv.mcpEndpointMiddleware(srv.streamServer))
+	ts := httptest.NewServer(srv.newMux())
 	t.Cleanup(ts.Close)
 
 	return &identityHarness{store: store, url: ts.URL, ts: ts}
@@ -316,5 +318,26 @@ func TestSessionIdentity_NoIdentityWithoutToken(t *testing.T) {
 	}
 	if n := len(h.store.GetAll()); n != 0 {
 		t.Fatalf("unauthenticated initialize wrote %d session bindings", n)
+	}
+}
+
+func TestSessionIdentity_RejectsForeignSession(t *testing.T) {
+	h := newIdentityHarness(t, map[string]string{"alice": "alice-token-123456", "bob": "bob-token-654321"})
+	alice := h.initialize(t, "alice-token-123456")
+	bob := h.initialize(t, "bob-token-654321")
+	for _, method := range []string{"resources/list", "tools/call"} {
+		_, _, response := h.rpc(t, "bob-token-654321", alice, map[string]interface{}{
+			"jsonrpc": "2.0", "id": 3, "method": method,
+			"params": map[string]interface{}{"name": "whoami", "arguments": map[string]interface{}{}},
+		})
+		if response["error"] == nil || !strings.Contains(fmt.Sprint(response["error"]), "session not authorized") {
+			t.Fatalf("foreign %s: %v", method, response)
+		}
+	}
+	if got := h.whoami(t, "alice-token-123456", alice); got != "alice" {
+		t.Fatalf("alice=%q", got)
+	}
+	if got := h.whoami(t, "bob-token-654321", bob); got != "bob" {
+		t.Fatalf("bob=%q", got)
 	}
 }

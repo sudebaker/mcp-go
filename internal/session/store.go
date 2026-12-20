@@ -57,3 +57,28 @@ func (s *Store) GetAll() map[string]string {
 	}
 	return result
 }
+
+// Bind atomically associates a session with its first authenticated principal.
+// An expired binding cannot be reassigned; the client must open a new session.
+func (s *Store) Bind(sessionID, userID string) bool {
+	if sessionID == "" || userID == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.sessions[sessionID]; ok {
+		return e.userID == userID && time.Since(e.createdAt) <= s.maxAge
+	}
+	s.sessions[sessionID] = entry{userID: userID, createdAt: time.Now()}
+	return true
+}
+
+// Authorize allows an unbound request in auth-off mode or a live binding
+// for this principal. An expired session must not expose stale
+// session-specific resource metadata.
+func (s *Store) Authorize(sessionID, userID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, ok := s.sessions[sessionID]
+	return (!ok && userID == "") || (ok && userID != "" && e.userID == userID && time.Since(e.createdAt) <= s.maxAge)
+}

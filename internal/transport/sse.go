@@ -280,24 +280,8 @@ func (s *MCPServer) mcpEndpointMiddleware(next http.Handler) http.Handler {
 	return handler
 }
 
-// Start begins serving the MCP server and blocks until shutdown.
-//
-// This method:
-//   - Creates an HTTP mux with all endpoints registered
-//   - Applies the middleware chain (CORS → Rate Limit → Tracing → Logging)
-//   - Starts the Go HTTP server with sensible timeouts
-//   - Returns when the server exits (error or shutdown signal)
-//
-// The server handles graceful shutdown via Shutdown(ctx).
-//
-// Returns:
-//
-//	error: from ListenAndServe (after graceful shutdown, usually nil)
-func (s *MCPServer) Start() error {
-	log.Info().
-		Str("addr", s.addr).
-		Msg("Starting MCP server (Streamable HTTP + SSE)")
-
+// newMux constructs the production routes without starting listeners or workers.
+func (s *MCPServer) newMux() http.Handler {
 	// Create custom mux with additional endpoints
 	mux := http.NewServeMux()
 
@@ -343,12 +327,6 @@ func (s *MCPServer) Start() error {
 	// Admin endpoints (protected with ADMIN_API_KEY)
 	s.registerAdminRoutes(mux)
 
-	// Start background TTL cleanup goroutine for uploaded files
-	go s.startUploadCleanup()
-
-	// Wrap the entire mux with sanitizePathMiddleware to prevent path normalization attacks
-	sanitizedMux := sanitizePathMiddleware(mux)
-
 	// Register the MCP endpoints. All three share one middleware chain so the
 	// auth/CORS/rate-limit policy cannot drift between transports.
 	//
@@ -358,6 +336,30 @@ func (s *MCPServer) Start() error {
 	// SSE endpoints (legacy 2024 spec)
 	mux.Handle("/sse", s.mcpEndpointMiddleware(s.sseServer.SSEHandler()))
 	mux.Handle("/message", s.mcpEndpointMiddleware(s.sseServer.MessageHandler()))
+
+	return sanitizePathMiddleware(mux)
+}
+
+// Start begins serving the MCP server and blocks until shutdown.
+//
+// This method:
+//   - Creates an HTTP mux with all endpoints registered
+//   - Applies the middleware chain (CORS → Rate Limit → Tracing → Logging)
+//   - Starts the Go HTTP server with sensible timeouts
+//   - Returns when the server exits (error or shutdown signal)
+//
+// The server handles graceful shutdown via Shutdown(ctx).
+//
+// Returns:
+//
+//	error: from ListenAndServe (after graceful shutdown, usually nil)
+func (s *MCPServer) Start() error {
+	log.Info().
+		Str("addr", s.addr).
+		Msg("Starting MCP server (Streamable HTTP + SSE)")
+
+	sanitizedMux := s.newMux()
+	go s.startUploadCleanup()
 
 	// Log rate limiting status
 	if s.rateLimiter != nil {

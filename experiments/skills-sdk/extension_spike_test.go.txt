@@ -1,0 +1,75 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/mark3labs/mcp-go/mcp"
+)
+
+func TestExtensionDispatcherSpike(t *testing.T) {
+	const extension = "io.modelcontextprotocol/skills"
+	const method = "skills/list"
+	type result struct {
+		mcp.CacheableResult
+		Skills []string `json:"skills"`
+	}
+	sdk := NewMCPServer("spike", "0.1",
+		WithExtensions(map[string]any{extension: map[string]any{}}),
+		WithExtensionMethods(map[mcp.MCPMethod]ExtensionHandler{method: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			if RequestProtocolVersion(ctx) != "2026-07-28" {
+				t.Fatal("wrong protocol context")
+			}
+			r := result{Skills: []string{}}
+			r.SetCacheHints(0, mcp.CacheScopePrivate)
+			return r, nil
+		}}),
+	)
+	h := NewStreamableHTTPServer(sdk, WithDisableStreaming(true))
+	rpc := func(method, params, header string, modern bool) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "http://localhost/mcp", strings.NewReader(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method, params)))
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Content-Type", "application/json")
+		if modern {
+			req.Header.Set("MCP-Protocol-Version", "2026-07-28")
+			req.Header.Set("Mcp-Method", header)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var msg map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &msg); err != nil {
+			t.Fatalf("status=%d body=%s err=%v", rec.Code, rec.Body.String(), err)
+		}
+		return msg
+	}
+	meta := `{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"spike","version":"1"},"io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/skills":{}}}}}`
+	legacy := rpc("initialize", `{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"legacy","version":"1"}}`, "", false)
+	if legacy["result"] == nil || strings.Contains(fmt.Sprint(legacy), extension) {
+		t.Fatalf("legacy initialize: %v", legacy)
+	}
+	discover := rpc("server/discover", meta, "server/discover", true)
+	if discover["result"] == nil || !strings.Contains(fmt.Sprint(discover), extension) {
+		t.Fatalf("discovery: %v", discover)
+	}
+	out := rpc(method, meta, method, true)
+	got, ok := out["result"].(map[string]any)
+	if !ok || got["resultType"] != "complete" || got["ttlMs"] != float64(0) || got["cacheScope"] != "private" || got["_meta"] == nil || got["skills"] == nil {
+		t.Fatalf("modern result: %v", out)
+	}
+	mismatch := rpc(method, meta, "ping", true)
+	if mismatch["error"] == nil {
+		t.Fatalf("header mismatch accepted: %v", mismatch)
+	}
+	// Direct SDK dispatch isolates the legacy method decision from HTTP session negotiation.
+	direct := sdk.HandleMessage(context.Background(), json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"skills/list","params":{}}`))
+	b, _ := json.Marshal(direct)
+	if !strings.Contains(string(b), `"code":-32601`) {
+		t.Fatalf("legacy extension: %s", b)
+	}
+}

@@ -2,14 +2,17 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 
+	"github.com/mark3labs/mcp-go/server"
 	"github.com/rs/zerolog/log"
 )
 
 // SessionRegistry is the minimal contract needed to bind an authenticated
 // identity to an MCP session. *session.Store satisfies it.
 type SessionRegistry interface {
-	Set(sessionID, userID string)
+	Bind(sessionID, userID string) bool
 	Get(sessionID string) (string, bool)
 }
 
@@ -38,9 +41,47 @@ func BindSessionUserID(ctx context.Context, clientAsserted string, store Session
 		return "", false
 	}
 
-	if store != nil {
-		store.Set(sessionID, authenticated)
+	if store != nil && !store.Bind(sessionID, authenticated) {
+		return "", false
 	}
 
 	return authenticated, true
+}
+
+// AuthorizeSessionRequest claims a legacy session during initialize and
+// rejects foreign or unbound authenticated requests before SDK dispatch.
+// Modern stateless requests have no session ID and are authenticated separately.
+func AuthorizeSessionRequest(ctx context.Context, store interface {
+	Bind(string, string) bool
+	Authorize(string, string) bool
+}, sessionID string, initialize bool) bool {
+	if sessionID == "" {
+		return true
+	}
+	userID := UserIDFromContext(ctx)
+	if initialize && userID != "" {
+		return store.Bind(sessionID, userID)
+	}
+	return store.Authorize(sessionID, userID)
+}
+
+// InstallSessionGuard applies the same ownership gate before SDK request
+// dispatch in all transports.
+func InstallSessionGuard(hooks *server.Hooks, store interface {
+	Bind(string, string) bool
+	Authorize(string, string) bool
+}) {
+	hooks.AddOnRequestInitialization(func(ctx context.Context, _ any, message any) error {
+		if sess := server.ClientSessionFromContext(ctx); sess != nil {
+			var request struct {
+				Method string `json:"method"`
+			}
+			raw, ok := message.(json.RawMessage)
+			initialize := ok && json.Unmarshal(raw, &request) == nil && request.Method == "initialize"
+			if !AuthorizeSessionRequest(ctx, store, sess.SessionID(), initialize) {
+				return fmt.Errorf("session not authorized")
+			}
+		}
+		return nil
+	})
 }

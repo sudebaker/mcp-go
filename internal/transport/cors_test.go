@@ -34,7 +34,7 @@ func TestCORSMiddleware_AllowedOrigin(t *testing.T) {
 	if w.Header().Get("Access-Control-Allow-Methods") != "GET, POST, DELETE, OPTIONS" {
 		t.Errorf("Expected Allow-Methods header, got %s", w.Header().Get("Access-Control-Allow-Methods"))
 	}
-	if w.Header().Get("Access-Control-Allow-Headers") != "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID" {
+	if w.Header().Get("Access-Control-Allow-Headers") != "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Last-Event-ID" {
 		t.Errorf("Expected Allow-Headers header with all fields, got %s", w.Header().Get("Access-Control-Allow-Headers"))
 	}
 	if w.Header().Get("Access-Control-Expose-Headers") != "Mcp-Session-Id, X-Request-ID" {
@@ -55,7 +55,7 @@ func TestCORSMiddleware_PreflightAllowsAuthorization(t *testing.T) {
 	req := httptest.NewRequest("OPTIONS", "/mcp", nil)
 	req.Header.Set("Origin", "https://lobe-chat.example.com")
 	req.Header.Set("Access-Control-Request-Method", "POST")
-	req.Header.Set("Access-Control-Request-Headers", "authorization,content-type")
+	req.Header.Set("Access-Control-Request-Headers", "authorization,content-type,mcp-method,mcp-name")
 	w := httptest.NewRecorder()
 
 	handler.ServeHTTP(w, req)
@@ -67,7 +67,7 @@ func TestCORSMiddleware_PreflightAllowsAuthorization(t *testing.T) {
 	for _, h := range strings.Split(w.Header().Get("Access-Control-Allow-Headers"), ",") {
 		allowed[strings.ToLower(strings.TrimSpace(h))] = true
 	}
-	for _, header := range []string{"authorization", "content-type"} {
+	for _, header := range []string{"authorization", "content-type", "mcp-method", "mcp-name"} {
 		if !allowed[header] {
 			t.Errorf("Access-Control-Allow-Headers %q does not allow %q",
 				w.Header().Get("Access-Control-Allow-Headers"), header)

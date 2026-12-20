@@ -95,7 +95,7 @@ func CORSMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
 				// bearer-authenticated: without it every cross-origin request
 				// dies in the preflight and the client never sees the 401/503
 				// that the auth middleware produces.
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Last-Event-ID")
 				// A browser can only read response headers listed here. Without
 				// Mcp-Session-Id a JS client completes initialize and then has
 				// no session id to send back, so every request starts a new

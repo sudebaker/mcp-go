@@ -111,3 +111,32 @@ func TestBindSessionUserID_AssertionCannotOverwriteExistingIdentity(t *testing.T
 		t.Errorf("stored identity was overwritten: %q", got)
 	}
 }
+
+func TestAuthorizeSessionRequestRejectsRebind(t *testing.T) {
+	k := testKeyring(t, map[string]string{
+		"MCP_AUTH_MODE": ModeRequired,
+		"KEY_ALICE":     "token-alice-1234567890",
+		"KEY_BOB":       "token-bob-0987654321",
+	}, []Entry{{UserID: "alice", KeyEnv: "KEY_ALICE"}, {UserID: "bob", KeyEnv: "KEY_BOB"}})
+	a := authenticatedContext(t, k, "token-alice-1234567890")
+	b := authenticatedContext(t, k, "token-bob-0987654321")
+	store := session.New()
+	if AuthorizeSessionRequest(a, store, "unbound", false) {
+		t.Fatal("unbound authenticated request accepted")
+	}
+	if !AuthorizeSessionRequest(a, store, "legacy", true) {
+		t.Fatal("alice denied")
+	}
+	if AuthorizeSessionRequest(b, store, "legacy", false) {
+		t.Fatal("bob accepted")
+	}
+	if _, ok := BindSessionUserID(b, "", store, "legacy"); ok {
+		t.Fatal("bob rebound session")
+	}
+	if !AuthorizeSessionRequest(a, store, "legacy", false) {
+		t.Fatal("alice denied after bob")
+	}
+	if !AuthorizeSessionRequest(b, store, "", false) {
+		t.Fatal("modern stateless request denied")
+	}
+}

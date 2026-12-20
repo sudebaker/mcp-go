@@ -3,6 +3,7 @@ package resources
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -122,7 +123,9 @@ func TestResourceHandler_RegisterForSession(t *testing.T) {
 	handler := NewResourceHandler(mgr, mcpServer)
 
 	// Register resources for the session
-	resources, err := handler.RegisterForSession(context.Background(), "sess1")
+	sess := newTestSession("sess1")
+	ctx := mcpServer.WithContext(context.Background(), sess)
+	resources, err := handler.RegisterForSession(ctx, "sess1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +135,6 @@ func TestResourceHandler_RegisterForSession(t *testing.T) {
 	}
 
 	// Now read one of them via the read handler
-	ctx := mcpServer.WithContext(context.Background(), newTestSession("sess1"))
 	contents, err := handler.ReadHandler(ctx, mcp.ReadResourceRequest{
 		Params: mcp.ReadResourceParams{URI: resources[0].URI},
 	})
@@ -146,8 +148,9 @@ func TestResourceHandler_RegisterForSession(t *testing.T) {
 
 // testSession implements server.ClientSession for testing.
 type testSession struct {
-	id string
-	ch chan mcp.JSONRPCNotification
+	id        string
+	ch        chan mcp.JSONRPCNotification
+	resources map[string]server.ServerResource
 }
 
 func newTestSession(id string) *testSession {
@@ -159,3 +162,59 @@ func (s *testSession) Initialize()                                         {}
 func (s *testSession) Initialized() bool                                   { return true }
 func (s *testSession) NotificationChannel() chan<- mcp.JSONRPCNotification { return s.ch }
 func (s *testSession) Close() error                                        { return nil }
+
+func (s *testSession) GetSessionResources() map[string]server.ServerResource { return s.resources }
+func (s *testSession) SetSessionResources(resources map[string]server.ServerResource) {
+	s.resources = resources
+}
+
+func TestRegisterForSessionPreservesGlobalAndOtherUsers(t *testing.T) {
+	store := session.New()
+	mgr := NewResourceManager(newFakeStorage(), store)
+	sdk := server.NewMCPServer("test", "1.0", server.WithResourceCapabilities(false, false))
+	handler := NewResourceHandler(mgr, sdk)
+	const staticURI = "skill://test/example/SKILL.md"
+	sdk.AddResource(mcp.Resource{URI: staticURI, Name: "static"}, func(_ context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+		return []mcp.ResourceContents{mcp.TextResourceContents{URI: req.Params.URI, Text: "static"}}, nil
+	})
+	handler.RegisterHandler()
+	alice, bob := newTestSession("a"), newTestSession("b")
+	ctxA, ctxB := sdk.WithContext(context.Background(), alice), sdk.WithContext(context.Background(), bob)
+	store.Set("a", "alice")
+	store.Set("b", "bob")
+	_, err := mgr.PutForUser(ctxA, "a", "alice.txt", strings.NewReader("a"), 1, "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = mgr.PutForUser(ctxB, "b", "bob.txt", strings.NewReader("b"), 1, "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := handler.RegisterForSession(ctxA, "a")
+	if err != nil || len(a) != 1 {
+		t.Fatalf("alice registry: %v, %v", a, err)
+	}
+	b, err := handler.RegisterForSession(ctxB, "b")
+	if err != nil || len(b) != 1 {
+		t.Fatalf("bob registry: %v, %v", b, err)
+	}
+	// Call the actual SDK dispatcher, not a reconstruction of its merge logic.
+	assert := func(ctx context.Context, own, other string) {
+		t.Helper()
+		response := sdk.HandleMessage(ctx, json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"resources/list","params":{}}`))
+		body, _ := json.Marshal(response)
+		if !strings.Contains(string(body), own) || !strings.Contains(string(body), staticURI) || strings.Contains(string(body), other) {
+			t.Fatalf("bad list: %s", body)
+		}
+		response = sdk.HandleMessage(ctx, json.RawMessage(`{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"`+other+`"}}`))
+		body, _ = json.Marshal(response)
+		if !strings.Contains(string(body), `"error"`) {
+			t.Fatalf("foreign read accepted: %s", body)
+		}
+	}
+	assert(ctxA, a[0].URI, b[0].URI)
+	assert(ctxB, b[0].URI, a[0].URI)
+	if _, err := handler.RegisterForSession(ctxA, "b"); err == nil {
+		t.Fatal("mismatched context accepted")
+	}
+}

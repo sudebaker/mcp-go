@@ -174,6 +174,10 @@ func main() {
 		log.Debug().Str("session_id", sess.SessionID()).Msg("Session unregistered, user_id removed")
 	})
 
+	// The SDK exposes session-specific resource metadata before calling read
+	// handlers. Reject requests for another principal's bound session first.
+	auth.InstallSessionGuard(hooks, sessionStore)
+
 	// Create MCP server (with hooks, before resourceHandler references it)
 	mcpServer := server.NewMCPServer(
 		cfg.Server.Name,
@@ -214,7 +218,7 @@ func main() {
 		log.Info().Str("session_id", sess.SessionID()).Str("user_id", userID).Msg("Session associated with authenticated user")
 
 		// Register this user's resources after successful initialization
-		if _, err := resourceHandler.RegisterForSession(context.Background(), sess.SessionID()); err != nil {
+		if _, err := resourceHandler.RegisterForSession(ctx, sess.SessionID()); err != nil {
 			log.Error().Err(err).Str("session_id", sess.SessionID()).Msg("Failed to register resources for session")
 		}
 	})

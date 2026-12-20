@@ -47,9 +47,18 @@ type Config struct {
 	// Auth contains the MCP endpoint keyring (bearer token -> user_id)
 	Auth AuthConfig `yaml:"auth,omitempty"`
 	// Tools is the list of available tools and their configurations
-	Tools []ToolConfig `yaml:"tools"`
+	Tools  []ToolConfig `yaml:"tools"`
+	Skills SkillsConfig `yaml:"skills,omitempty"`
 	// Prompts is the list of available prompts
 	Prompts []PromptConfig `yaml:"prompts,omitempty"`
+}
+
+// SkillsConfig controls the optional static native MCP Skills extension.
+type SkillsConfig struct {
+	Enabled     bool   `yaml:"enabled"`
+	RootDir     string `yaml:"root_dir"`
+	CatalogFile string `yaml:"catalog_file"`
+	PageSize    int    `yaml:"page_size"`
 }
 
 // AuthConfig declares the keyring used to authenticate MCP clients.
@@ -414,6 +423,24 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 
+	if raw, ok := os.LookupEnv("MCP_SKILLS_ENABLED"); ok {
+		switch raw {
+		case "true":
+			cfg.Skills.Enabled = true
+		case "false":
+			cfg.Skills.Enabled = false
+		default:
+			return nil, fmt.Errorf("MCP_SKILLS_ENABLED must be true or false")
+		}
+	}
+	if cfg.Skills.Enabled {
+		if cfg.Skills.RootDir == "" {
+			cfg.Skills.RootDir = filepath.Join(filepath.Dir(path), "..", "skills")
+		}
+		if cfg.Skills.CatalogFile == "" {
+			cfg.Skills.CatalogFile = filepath.Join(filepath.Dir(path), "skills.yaml")
+		}
+	}
 	return cfg, nil
 }
 

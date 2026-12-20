@@ -909,3 +909,10 @@ them means every client on the network can reach the bucket.
 - [SECURITY.md](SECURITY.md) - Security hardening and mitigations
 - [LOGGING.md](LOGGING.md) - HTTP request logging
 - [PRODUCTION.md](PRODUCTION.md) - Production deployment and status
+
+## Native Skills extension (optional)
+
+See [Native MCP Skills](SKILLS.md) for the protocol 2026-07-28 contract:
+`server/discover`, `skills/list`, `skills/get` and `resources/read` of
+`skill://` URIs. The extension is disabled by default and requires the MCP
+keyring in required mode.

@@ -27,6 +27,7 @@ import (
 	"github.com/sudebaker/mcp-go/internal/prompts"
 	"github.com/sudebaker/mcp-go/internal/resources"
 	"github.com/sudebaker/mcp-go/internal/session"
+	"github.com/sudebaker/mcp-go/internal/skills"
 	"github.com/sudebaker/mcp-go/internal/tracing"
 	"github.com/sudebaker/mcp-go/internal/transport"
 )
@@ -78,6 +79,22 @@ func main() {
 		log.Fatal().Err(err).Msg("Failed to build MCP auth keyring")
 	}
 	log.Info().Str("auth", keyring.Describe()).Msg("MCP auth keyring resolved")
+
+	var catalog *skills.Catalog
+	if cfg.Skills.Enabled {
+		if !keyring.Enabled() {
+			log.Fatal().Msg("Native Skills require MCP_AUTH_MODE=required")
+		}
+		names := make([]string, 0, len(cfg.Tools))
+		for _, tool := range cfg.Tools {
+			names = append(names, tool.Name)
+		}
+		catalog, err = skills.Load(skills.Options{Root: cfg.Skills.RootDir, Inventory: cfg.Skills.CatalogFile, PageSize: cfg.Skills.PageSize}, names)
+		if err != nil {
+			log.Fatal().Err(err).Msg("Failed to load Skills catalog")
+		}
+		log.Info().Int("skills", catalog.Len()).Msg("Native Skills catalog loaded")
+	}
 
 	// ADMIN_API_KEY is a password-equivalent read directly from the environment
 	// (it is not a keyring entry: the admin API has a single shared credential).
@@ -179,16 +196,17 @@ func main() {
 	auth.InstallSessionGuard(hooks, sessionStore)
 
 	// Create MCP server (with hooks, before resourceHandler references it)
-	mcpServer := server.NewMCPServer(
-		cfg.Server.Name,
-		Version,
+	serverOptions := []server.ServerOption{
 		server.WithToolCapabilities(true),
 		server.WithPromptCapabilities(true),
 		server.WithResourceCapabilities(true, false),
 		server.WithLogging(),
 		server.WithRecovery(),
 		server.WithHooks(hooks),
-	)
+	}
+	serverOptions = append(serverOptions, catalog.Options()...)
+	mcpServer := server.NewMCPServer(cfg.Server.Name, Version, serverOptions...)
+	catalog.Register(mcpServer)
 
 	// Create resource handler and register the read handler
 	resourceHandler := resources.NewResourceHandler(resourceManager, mcpServer)

@@ -154,3 +154,8 @@ tools:
           default: "hybrid"
       required:
         - query
+
+# Native MCP Skills (opt-in; static catalog, toolset-filtered)
+skills:
+  enabled: false
+  page_size: 20

@@ -1,0 +1,6 @@
+# Explicit, locally reviewed catalog. Only published packages with all tools
+# available in the active MCP_TOOLSET are registered.
+skills:
+  - path: investigar-kb
+    required_tools: [kb_search, generate_report]
+    publish: true

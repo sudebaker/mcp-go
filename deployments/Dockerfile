@@ -8,6 +8,7 @@ RUN apk add --no-cache git
 
 # Copy go mod files
 COPY go.mod go.sum ./
+COPY third_party/mark3labs-mcp-go/ ./third_party/mark3labs-mcp-go/
 RUN go mod download
 
 # Copy source code
@@ -182,6 +183,7 @@ COPY --chown=10001:10001 --from=go-builder /build/mcp-server /app/mcp-server
 # cache (/app/.cache) and /data need to be writable by the runtime user, so a
 # compromised tool cannot rewrite the code or the tool definitions it runs.
 COPY configs/ /app/configs/
+COPY skills/ /app/skills/
 COPY tools/ /app/tools/
 COPY templates/ /app/templates/
 

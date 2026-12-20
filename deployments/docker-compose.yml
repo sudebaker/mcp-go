@@ -79,6 +79,7 @@ services:
       MEMGRAPH_USERNAME: ${MEMGRAPH_USERNAME}
       MEMGRAPH_PASSWORD: ${MEMGRAPH_PASSWORD}
       MCP_TOOLSET: ${MCP_TOOLSET:-default}
+      MCP_SKILLS_ENABLED: ${MCP_SKILLS_ENABLED:-false}
       ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY is required}
       # Auth del endpoint MCP: MCP_AUTH_MODE (required|off) es el unico interruptor.
       MCP_AUTH_MODE: ${MCP_AUTH_MODE:?MCP_AUTH_MODE is required (required|off)}

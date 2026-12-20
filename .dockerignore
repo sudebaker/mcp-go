@@ -1,6 +1,7 @@
 # Build contexts stay small: every Dockerfile in the repo copies an explicit
 # allow-list of paths (go.mod/go.sum, cmd/, internal/, .git/, configs/,
-# tools/, templates/). Everything else — including .worktrees/, bin/ and the
+# tools/, templates/, skills/ and the pinned MCP SDK). Everything else —
+# including .worktrees/, bin/ and the
 # secrets below — must never enter a build context.
 *
 !cmd/
@@ -8,6 +9,10 @@
 !configs/
 !tools/
 !templates/
+!skills/
+!third_party/
+third_party/*
+!third_party/mark3labs-mcp-go/
 !deployments/
 !go.mod
 !go.sum

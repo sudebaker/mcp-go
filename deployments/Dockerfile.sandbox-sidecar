@@ -18,6 +18,7 @@ FROM golang:1.26-alpine AS go-builder
 WORKDIR /src
 
 COPY go.mod go.sum ./
+COPY third_party/mark3labs-mcp-go/ ./third_party/mark3labs-mcp-go/
 RUN go mod download
 
 COPY cmd/ ./cmd/

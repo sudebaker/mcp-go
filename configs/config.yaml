@@ -1093,3 +1093,8 @@ prompts:
           Si el archivo no existe, responde que no hay session-notes.md disponible para esta sesión.
 
 
+
+# Native MCP Skills (opt-in; static catalog, toolset-filtered)
+skills:
+  enabled: false
+  page_size: 20

@@ -58,3 +58,6 @@ deployments/.env
 # checkout de produccion.
 deployments/.env.bak*
 .env.bak*
+
+# The pinned SDK server directory is source, not a built server binary.
+!third_party/mark3labs-mcp-go/server/

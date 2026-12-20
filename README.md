@@ -404,3 +404,11 @@ Remove its entry from `tools/` or exclude it from the active toolset in `configs
 ## License
 
 See [LICENSE](LICENSE).
+### Native MCP Skills (optional)
+
+MCP 2026-07-28 clients can discover native Agent Skills through
+`server/discover`, `skills/list`, `skills/get` and standard `resources/read`.
+Disabled by default (`MCP_SKILLS_ENABLED=false`). Catalog publication is
+local, authenticated and filtered by the effective toolset. See
+[Native MCP Skills](docs/SKILLS.md) for pilot configuration, OpenCode,
+security, offline operation and reproducible tests.

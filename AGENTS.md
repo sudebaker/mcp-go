@@ -107,7 +107,7 @@ mcp-go/
 │   ├── executor/             # Tool subprocess execution
 │   ├── mcp/                  # MCP types (SubprocessRequest/Response)
 │   ├── session/              # Session store for user_id lookup
-│   ├── transport/            # HTTP/SSE handlers
+│   ├── transport/            # HTTP transport handlers (Streamable HTTP)
 │   └── ...
 ├── tools/                    # Python tools (stdin/stdout JSON)
 ├── configs/config.yaml       # Tool definitions
@@ -163,7 +163,7 @@ See [docs/AUTH.md](docs/AUTH.md) for the full contract. In short:
   value is read at startup from the env var named by `key_env` (`internal/auth/keyring.go`)
 - Fail-closed: unknown mode, empty keyring in required mode, unset `key_env`, duplicate `user_id`
   or duplicate token abort startup. Never reintroduce an "on empty → skip" behaviour
-- `/mcp`, `/sse`, `/message` and `/upload` require `Authorization: Bearer <token>`. `/health`,
+- `/mcp` and `/upload` require `Authorization: Bearer *** `/health`,
   `/metrics`, `/files/` and `/internal/resource/{token}` stay open (container healthcheck,
   network-isolated internal streaming)
 - Middleware order for the MCP endpoints is body limit → CORS → auth → rate limit, so clients

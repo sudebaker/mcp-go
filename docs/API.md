@@ -19,7 +19,7 @@ This document describes the HTTP API and MCP protocol interface for the MCP Orch
 
 | Value | Behaviour |
 |-------|-----------|
-| `required` (default when unset) | `/mcp`, `/sse`, `/message` and `/upload` require `Authorization: Bearer <token>` |
+| `required` (default when unset) | `/mcp` and `/upload` require `Authorization: Bearer <token>` |
 | `off` | No authentication. Only for isolated local development |
 | anything else | The server refuses to start |
 

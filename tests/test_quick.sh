@@ -60,8 +60,16 @@ print_test "MCP Server (/health)"
 curl -sf http://localhost:8080/health > /dev/null && pass "Running" || fail "Not accessible"
 
 print_test "MCP Server (/mcp endpoint)"
-timeout 2 curl -sf http://localhost:8080/mcp > /dev/null 2>&1
-[ $? -eq 124 ] && pass "SSE endpoint active" || fail "Not responding"
+# Streamable HTTP: initialize answers 200 (or 401 when auth is required).
+MCP_CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"quick-test","version":"1"}}}' \
+  http://localhost:8080/mcp)
+{ [ "$MCP_CODE" = "200" ] || [ "$MCP_CODE" = "401" ]; } && pass "Streamable HTTP active (HTTP $MCP_CODE)" || fail "Not responding (HTTP $MCP_CODE)"
+
+print_test "Legacy SSE transport removed"
+SSE_CODE=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/sse)
+[ "$SSE_CODE" = "404" ] && pass "/sse answers 404" || fail "/sse still served (HTTP $SSE_CODE)"
 
 print_test "MCPo Proxy"
 curl -sf http://localhost:8001 > /dev/null 2>&1 && pass "Running" || fail "Not accessible"

@@ -92,8 +92,6 @@ type ServerConfig struct {
 	Port int `yaml:"port"`
 	// Name is the human-readable service name for logging and health checks
 	Name string `yaml:"name"`
-	// BaseURL is the public-facing URL for SSE clients (e.g., "https://mcp.example.com")
-	BaseURL string `yaml:"base_url"`
 	// RateLimitRPS defines requests per second limit (0 = disabled)
 	RateLimitRPS float64 `yaml:"rate_limit_rps"`
 	// RateLimitBurst is the maximum burst size for rate limiting
@@ -292,9 +290,6 @@ func applyDefaults(cfg *Config) {
 	}
 	if cfg.Server.Name == "" {
 		cfg.Server.Name = "mcp-orchestrator"
-	}
-	if cfg.Server.BaseURL == "" {
-		cfg.Server.BaseURL = fmt.Sprintf("http://%s:%d", cfg.Server.Host, cfg.Server.Port)
 	}
 	if cfg.Server.ShutdownTimeout == 0 {
 		cfg.Server.ShutdownTimeout = 10 * time.Second

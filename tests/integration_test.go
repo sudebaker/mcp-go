@@ -176,7 +176,7 @@ func TestGracefulShutdown(t *testing.T) {
 	)
 
 	// Create transport server
-	sseServer := transport.NewSSEServer(mcpServer, transport.MCPConfig{
+	transportServer := transport.NewMCPServer(mcpServer, transport.MCPConfig{
 		Host:           "127.0.0.1",
 		Port:           9999,
 		ServerName:     "test",
@@ -190,7 +190,7 @@ func TestGracefulShutdown(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	err := sseServer.Shutdown(ctx)
+	err := transportServer.Shutdown(ctx)
 	require.NoError(t, err)
 }
 

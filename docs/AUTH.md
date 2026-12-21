@@ -5,7 +5,7 @@ How the MCP Orchestrator authenticates callers, what it refuses to do, and how t
 ## The contract
 
 - **One switch.** `MCP_AUTH_MODE` decides everything. `required` (the default when the variable is
-  unset) demands a bearer token on `/mcp`, `/sse`, `/message` and `/upload`. `off` disables
+  unset) demands a bearer token on `/mcp` and `/upload`. `off` disables
   authentication and is only valid for isolated local development. Any other value aborts startup.
 - **The config file lists users, not secrets.** `configs/config.yaml`:
 

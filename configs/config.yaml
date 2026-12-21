@@ -5,18 +5,10 @@ server:
   host: "${MCP_BIND_HOST:-127.0.0.1}"
   port: 8080
   name: "mcp-orchestrator"
-  # base_url: Public-facing URL for SSE clients to send messages (e.g., http://localhost:8080).
-  # Required for SSE transport (/sse, /message endpoints).
-  # In Docker, override via environment: BASE_URL=http://mcp-orchestrator:8080
-  # Examples:
-  #   Local dev:  http://localhost:8080
-  #   Docker:     http://mcp-orchestrator:8080
-  #   Production: https://mcp.example.com
-  base_url: "${BASE_URL:-http://localhost:8080}"
   rate_limit_rps: 10
   rate_limit_burst: 20
-  # allowed_origins: CORS origins allowed to access the MCP endpoints
-  # (/mcp, /sse, /message) and the admin surface (/admin/).
+  # allowed_origins: CORS origins allowed to access the MCP endpoint
+  # (/mcp) and the admin surface (/admin/).
   #
   # If omitted or empty, the MCP endpoints run permissive (any origin), but the
   # admin surface is REFUSED (fail-closed): with ADMIN_API_KEY set, /admin/ is

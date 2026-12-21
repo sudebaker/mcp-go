@@ -1,18 +1,18 @@
 // Package transport provides HTTP transport layer implementations for the MCP server.
 //
-// This package implements the server-side HTTP handlers for the MCP protocol,
-// supporting both the legacy SSE (Server-Sent Events) transport and the modern
-// Streamable HTTP specification. It wraps the mcp-go library server and adds
+// This package implements the server-side HTTP handler for the MCP protocol over
+// the Streamable HTTP transport. It wraps the mcp-go library server and adds
 // middleware for CORS, rate limiting, request logging, and distributed tracing.
 //
-// # Supported Transports
+// # Supported Transport
 //
-//   - Streamable HTTP (2025 spec): POST /mcp - Modern bidirectional transport
-//   - SSE (2024 spec): GET /sse, POST /message - Legacy unidirectional transport
+//   - Streamable HTTP (2025 spec): POST /mcp - bidirectional transport
+//
+// The legacy SSE transport (GET /sse, POST /message) is not served.
 //
 // # Middleware Chain
 //
-// For /mcp, /sse, /message and /upload the middleware is applied in this order:
+// For /mcp and /upload the middleware is applied in this order:
 //
 //	Client Request
 //	    ↓
@@ -37,7 +37,7 @@
 // # Authentication
 //
 // MCP_AUTH_MODE is the single switch: "required" (default) demands a bearer
-// token on /mcp, /sse, /message and /upload, "off" disables authentication for
+// token on /mcp and /upload, "off" disables authentication for
 // isolated local development. Tokens are declared in configs/config.yaml as
 // auth.keys entries and read from the environment at startup; the server keeps
 // sha256(token) → user_id only. The resolved user_id is bound to the request
@@ -51,8 +51,6 @@
 //	/metrics    - Prometheus metrics (GET)
 //	/openapi.json - OpenAPI spec (GET)
 //	/mcp        - MCP Streamable HTTP endpoint (POST)
-//	/sse        - MCP SSE endpoint (GET)
-//	/message    - MCP SSE message endpoint (POST)
 package transport
 
 import (
@@ -85,7 +83,6 @@ import (
 type MCPServer struct {
 	mcpServer               *server.MCPServer            // Core MCP server implementation
 	streamServer            *server.StreamableHTTPServer // Streamable HTTP handler
-	sseServer               *server.SSEServer            // Legacy SSE server
 	httpServer              *http.Server                 // Go HTTP server instance
 	addr                    string                       // Listen address (host:port)
 	serverName              string                       // Service name for logging/health
@@ -98,7 +95,7 @@ type MCPServer struct {
 	filesDir                string                       // Directory for serving generated files via /files/
 	healthChecker           *health.Checker              // Health checker for dependency status
 	resourceManager         *resources.ResourceManager   // Resource resolver/token manager
-	keyring                 *auth.Keyring                // Bearer-token keyring for /mcp, /sse, /message, /upload
+	keyring                 *auth.Keyring                // Bearer-token keyring for /mcp and /upload
 	adminKey                string                       // ADMIN_API_KEY for admin endpoints (empty = disabled)
 	adminKeyHash            [32]byte                     // SHA-256 of adminKey, pre-computed for time-constant compare
 	internalResourceKeyHash [32]byte                     // SHA-256 of SANDBOX_API_TOKEN guarding /internal/resource (zero = refuse all)
@@ -117,7 +114,7 @@ func (s *MCPServer) SetResourceManager(m *resources.ResourceManager) {
 //
 // MCP_UPLOAD_API_KEY is declared as an ordinary keyring entry (user_id
 // legacy-upload), so /upload shares the single auth switch — MCP_AUTH_MODE —
-// with /mcp, /sse and /message instead of having its own on/off rule.
+// with /mcp instead of having its own on/off rule.
 func (s *MCPServer) authMiddleware(next http.HandlerFunc) http.Handler {
 	return auth.KeyringAuth(s.keyring, next)
 }
@@ -128,10 +125,6 @@ type MCPConfig struct {
 	Host string
 	// Port is the TCP port to listen on (default: 8080)
 	Port int
-	// BaseURL is the public-facing URL for SSE endpoint resolution
-	BaseURL string
-	// KeepAliveInterval is the SSE keep-alive interval (default: 30s)
-	KeepAliveInterval time.Duration
 	// ServerName is the service name for health checks and logging
 	ServerName string
 	// Version is the semantic version string
@@ -152,7 +145,7 @@ type MCPConfig struct {
 	FilesDir string
 	// HealthChecker performs health checks against dependencies (nil = no-op)
 	HealthChecker *health.Checker
-	// Auth is the bearer-token keyring guarding /mcp, /sse, /message and /upload.
+	// Auth is the bearer-token keyring guarding /mcp and /upload.
 	// A keyring that is disabled (MCP_AUTH_MODE=off) passes requests through
 	// without an identity; nil fails closed.
 	Auth *auth.Keyring
@@ -164,14 +157,8 @@ type MCPConfig struct {
 	MaxMCPBodySizeMB int64
 }
 
-// NewMCPServer creates a new MCP server with configured transports and middleware.
-//
-// This constructor initializes both Streamable HTTP (modern) and SSE (legacy)
-// transports, along with optional rate limiting and CORS middleware.
-//
-// The server uses WithUseFullURLForMessageEndpoint(false) for SSE, which makes
-// clients interpret message endpoints relative to their connection origin. This
-// supports multi-network deployments (e.g., localhost development vs host.docker.internal).
+// NewMCPServer creates a new MCP server with the Streamable HTTP transport and
+// the configured middleware (rate limiting, CORS, auth).
 //
 // Parameters:
 //   - mcpServer: the underlying mcp-go server instance (from mcp.NewServer())
@@ -204,17 +191,6 @@ func NewMCPServer(mcpServer *server.MCPServer, cfg MCPConfig) *MCPServer {
 
 	streamServer := server.NewStreamableHTTPServer(mcpServer)
 
-	// Create SSE server for legacy MCP 2024 spec
-	// WithUseFullURLForMessageEndpoint(false) makes clients interpret the message
-	// endpoint relative to their connection origin. This supports multi-network deployments
-	// (e.g., localhost vs host.docker.internal). BaseURL is not needed with this mode.
-	sseServer := server.NewSSEServer(
-		mcpServer,
-		server.WithKeepAlive(true),
-		server.WithKeepAliveInterval(cfg.KeepAliveInterval),
-		server.WithUseFullURLForMessageEndpoint(false),
-	)
-
 	var rateLimiter *RateLimiter
 	if cfg.RateLimitRPS > 0 {
 		rateLimiter = NewRateLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst)
@@ -233,7 +209,6 @@ func NewMCPServer(mcpServer *server.MCPServer, cfg MCPConfig) *MCPServer {
 	return &MCPServer{
 		mcpServer:      mcpServer,
 		streamServer:   streamServer,
-		sseServer:      sseServer,
 		addr:           addr,
 		serverName:     cfg.ServerName,
 		version:        cfg.Version,
@@ -253,8 +228,8 @@ func NewMCPServer(mcpServer *server.MCPServer, cfg MCPConfig) *MCPServer {
 	}
 }
 
-// mcpEndpointMiddleware builds the middleware chain shared by /mcp, /sse and
-// /message, from the outside in:
+// mcpEndpointMiddleware builds the middleware chain around /mcp, from the
+// outside in:
 //
 //	body limit → CORS → auth → rate limiter → handler
 //
@@ -267,8 +242,8 @@ func NewMCPServer(mcpServer *server.MCPServer, cfg MCPConfig) *MCPServer {
 // Auth is outside the rate limiter so that unauthenticated traffic cannot
 // consume the request budget of legitimate clients.
 //
-// All three MCP endpoints go through this one function so their auth, CORS and
-// throttle policy cannot drift apart between the modern and legacy transports.
+// /mcp goes through this function so its auth, CORS and throttle policy stays in
+// one place.
 func (s *MCPServer) mcpEndpointMiddleware(next http.Handler) http.Handler {
 	handler := next
 	if s.rateLimiter != nil {
@@ -327,15 +302,9 @@ func (s *MCPServer) newMux() http.Handler {
 	// Admin endpoints (protected with ADMIN_API_KEY)
 	s.registerAdminRoutes(mux)
 
-	// Register the MCP endpoints. All three share one middleware chain so the
-	// auth/CORS/rate-limit policy cannot drift between transports.
-	//
-	// MCP Streamable HTTP endpoint (2025 spec)
+	// MCP Streamable HTTP endpoint (2025 spec). The legacy SSE transport is not
+	// served: /sse and /message answer 404.
 	mux.Handle("/mcp", s.mcpEndpointMiddleware(s.streamServer))
-
-	// SSE endpoints (legacy 2024 spec)
-	mux.Handle("/sse", s.mcpEndpointMiddleware(s.sseServer.SSEHandler()))
-	mux.Handle("/message", s.mcpEndpointMiddleware(s.sseServer.MessageHandler()))
 
 	return sanitizePathMiddleware(mux)
 }
@@ -356,7 +325,7 @@ func (s *MCPServer) newMux() http.Handler {
 func (s *MCPServer) Start() error {
 	log.Info().
 		Str("addr", s.addr).
-		Msg("Starting MCP server (Streamable HTTP + SSE)")
+		Msg("Starting MCP server (Streamable HTTP)")
 
 	sanitizedMux := s.newMux()
 	go s.startUploadCleanup()
@@ -366,19 +335,19 @@ func (s *MCPServer) Start() error {
 		log.Info().
 			Float64("rps", s.rateLimiter.rps).
 			Int("burst", s.rateLimiter.burst).
-			Msg("Rate limiting enabled for /mcp, /sse, /message")
+			Msg("Rate limiting enabled for /mcp")
 	}
 
 	// Log auth status
 	switch {
 	case s.keyring == nil:
-		log.Error().Msg("MCP endpoint authentication not configured (no keyring): /mcp, /sse, /message and /upload answer 503")
+		log.Error().Msg("MCP endpoint authentication not configured (no keyring): /mcp and /upload answer 503")
 	case s.keyring.Enabled():
 		log.Info().
 			Str("auth", s.keyring.Describe()).
-			Msg("Auth enabled for /mcp, /sse, /message and /upload")
+			Msg("Auth enabled for /mcp and /upload")
 	default:
-		log.Warn().Msg("MCP_AUTH_MODE=off: /mcp, /sse, /message and /upload accept unauthenticated requests")
+		log.Warn().Msg("MCP_AUTH_MODE=off: /mcp and /upload accept unauthenticated requests")
 	}
 
 	// Log CORS status
@@ -397,7 +366,7 @@ func (s *MCPServer) Start() error {
 	log.Info().
 		Int64("max_body_bytes", s.maxMCPBodySize).
 		Int64("max_body_mb", maxBodyMB).
-		Msg("SSE transport active on /sse (GET) and /message (POST)")
+		Msg("MCP transport: Streamable HTTP on /mcp; the legacy SSE transport is not served")
 
 	// Wrap entire mux with sanitize middleware, tracing and logging middleware
 	var handler http.Handler = sanitizedMux
@@ -408,7 +377,7 @@ func (s *MCPServer) Start() error {
 		Addr:           s.addr,
 		Handler:        handler,
 		ReadTimeout:    15 * time.Second,
-		WriteTimeout:   0, // No write timeout for SSE long-lived connections
+		WriteTimeout:   0, // No write timeout: Streamable HTTP responses can stream a long answer
 		IdleTimeout:    60 * time.Second,
 		MaxHeaderBytes: 1 << 20,
 	}
@@ -589,7 +558,7 @@ func (s *MCPServer) Handler() http.Handler {
 //	  "service": "mcp-orchestrator",
 //	  "version": "1.0.0",
 //	  "protocol": "mcp",
-//	  "transport": "streamable-http + sse",
+//	  "transport": "streamable-http",
 //	  "dependencies": {"redis": "healthy", ...},
 //	  "endpoints": {...}
 //	}
@@ -623,12 +592,10 @@ func (s *MCPServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"service":      s.serverName,
 		"version":      s.version,
 		"protocol":     "mcp",
-		"transport":    "streamable-http + sse",
+		"transport":    "streamable-http",
 		"dependencies": deps,
 		"endpoints": map[string]string{
 			"mcp":             "/mcp",
-			"sse":             "/sse",
-			"message":         "/message",
 			"health":          "/health",
 			"detailed_health": "/health/detailed",
 			"metrics":         "/metrics",
@@ -666,7 +633,7 @@ func (s *MCPServer) handleHealthDetailed(w http.ResponseWriter, r *http.Request)
 		},
 		"http": map[string]interface{}{
 			"status":    "operational",
-			"endpoints": []string{"/mcp", "/sse", "/message", "/health", "/health/detailed", "/metrics"},
+			"endpoints": []string{"/mcp", "/health", "/health/detailed", "/metrics"},
 		},
 		"rate_limiter": map[string]interface{}{
 			"status":  "operational",
@@ -735,14 +702,12 @@ func (s *MCPServer) handleRoot(w http.ResponseWriter, r *http.Request) {
 		"name":        s.serverName,
 		"version":     s.version,
 		"protocol":    "MCP (Model Context Protocol)",
-		"transport":   "Streamable HTTP (2025) + SSE (2024)",
+		"transport":   "Streamable HTTP (2025)",
 		"description": "MCP server that orchestrates Python tools via subprocess execution",
 		"endpoints": map[string]string{
 			"GET /":             "This info page",
 			"GET /health":       "Health check endpoint",
 			"POST /mcp":         "MCP Streamable HTTP endpoint (2025 spec)",
-			"GET /sse":          "MCP SSE endpoint (2024 spec)",
-			"POST /message":     "MCP SSE message endpoint (2024 spec)",
 			"GET /openapi.json": "API documentation",
 		},
 		"mcp_methods": []string{
@@ -762,17 +727,6 @@ func (s *MCPServer) handleRoot(w http.ResponseWriter, r *http.Request) {
 // compatibility.
 func (s *MCPServer) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	s.handleOpenAPISpec(w, r)
-}
-
-// Legacy aliases for backwards compatibility with existing code.
-type SSEServer = MCPServer
-type SSEConfig = MCPConfig
-
-// NewSSEServer creates an SSEServer (alias for NewMCPServer).
-//
-// Deprecated: Use NewMCPServer directly.
-func NewSSEServer(mcpServer *server.MCPServer, cfg SSEConfig) *SSEServer {
-	return NewMCPServer(mcpServer, cfg)
 }
 
 // handleFiles serves generated files via GET /files/{tool}/{filename}.

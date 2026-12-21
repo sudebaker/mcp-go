@@ -14,8 +14,8 @@ const DefaultMaxMCPBodySize int64 = 10 * 1024 * 1024 // 10 MB
 // MaxBodyMiddleware returns a middleware that limits the request body size using
 // http.MaxBytesReader. If the body exceeds the limit, the reader returns
 // http.ErrBodyTooLarge and the handler can respond accordingly.
-// Safe for SSE endpoints: http.MaxBytesReader only affects bytes read from r.Body,
-// and SSE GET handlers don't read the request body at all.
+// Safe for streaming endpoints: http.MaxBytesReader only affects bytes read from
+// r.Body, and a streaming GET handler does not read the request body at all.
 // maxBodySize returns the configured max body size in bytes, or DefaultMaxMCPBodySize
 // if the config value is zero or negative.
 func maxBodySize(mb int64) int64 {

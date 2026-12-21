@@ -16,6 +16,7 @@ import base64
 import traceback
 from datetime import timedelta
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -61,6 +62,27 @@ def write_response(response: dict[str, Any]) -> None:
     print(json.dumps(response, default=str))
 
 
+def normalize_rustfs_endpoint(endpoint: str) -> tuple[str, bool]:
+    """Normalize RUSTFS_ENDPOINT into (host[:port], secure) for Minio().
+
+    minio-py prepends the scheme itself (``http://`` or ``https://`` depending on
+    ``secure``), so the endpoint has to be a bare host[:port]: passing
+    ``http://rustfs:9000`` makes the SDK build ``http://http://rustfs:9000`` and
+    fail with "path in endpoint is not allowed". Mirrors ``rustfsEndpoint`` in
+    internal/resources/rustfs_storage.go: drop the scheme (https sets secure),
+    drop any path, keep host[:port].
+    """
+    endpoint = (endpoint or "").strip()
+    secure = False
+    if "://" in endpoint:
+        parsed = urlsplit(endpoint)
+        endpoint = parsed.netloc
+        secure = parsed.scheme.lower() == "https"
+    if "/" in endpoint:
+        endpoint = endpoint.split("/", 1)[0]
+    return endpoint, secure
+
+
 def get_rustfs_client() -> Optional[Minio]:
     """
     Get MinIO client configured for RustFS.
@@ -70,10 +92,15 @@ def get_rustfs_client() -> Optional[Minio]:
         logger.error("minio library not installed. Install with: pip install minio")
         return None
 
-    endpoint = os.environ.get("RUSTFS_ENDPOINT", "rustfs:9000")
+    endpoint, secure_from_url = normalize_rustfs_endpoint(
+        os.environ.get("RUSTFS_ENDPOINT", "rustfs:9000")
+    )
     access_key = os.environ.get("RUSTFS_ACCESS_KEY_ID")
     secret_key = os.environ.get("RUSTFS_SECRET_ACCESS_KEY")
-    use_ssl = os.environ.get("RUSTFS_USE_SSL", "false").lower() == "true"
+    # An explicit RUSTFS_USE_SSL wins; otherwise the scheme of the endpoint
+    # decides (https -> secure), same precedence as the Go storage client.
+    ssl_env = os.environ.get("RUSTFS_USE_SSL", "").strip().lower()
+    use_ssl = (ssl_env == "true") if ssl_env else secure_from_url
 
     if not endpoint:
         logger.error(
@@ -139,18 +166,18 @@ def rewrite_to_public_url(presigned_url: str) -> str:
         URL with internal endpoint replaced by public endpoint
 
     """
-    endpoint = os.environ.get("RUSTFS_ENDPOINT", "rustfs:9000")
+    endpoint = normalize_rustfs_endpoint(
+        os.environ.get("RUSTFS_ENDPOINT", "rustfs:9000")
+    )[0]
     public_url = os.environ.get("RUSTFS_PUBLIC_URL", "").strip()
 
     if not public_url:
         return presigned_url
 
-    # Handle both http and https, with or without protocol in endpoint
-    endpoint_clean = endpoint.replace("http://", "").replace("https://", "")
-
-    # Replace internal endpoint with public URL
-    rewritten = presigned_url.replace(f"http://{endpoint_clean}", public_url)
-    rewritten = rewritten.replace(f"https://{endpoint_clean}", public_url)
+    # The normalized endpoint is a bare host[:port], so only the scheme prefix
+    # of the presigned URL is left to match.
+    rewritten = presigned_url.replace(f"http://{endpoint}", public_url)
+    rewritten = rewritten.replace(f"https://{endpoint}", public_url)
 
     return rewritten
 

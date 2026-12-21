@@ -802,6 +802,24 @@ def format_result(result: Any, output_format: str, stdout: str = "") -> str:
     return str(result)
 
 
+def describe_llm_failure(error: Exception, llm_model: str) -> str:
+    """Turn an LLM failure into something an operator can act on.
+
+    A 404 from the LLM endpoint means the *model* is not served there (measured
+    against an OpenAI-compatible stub, see test_llm_404.py); the retry wrapper only
+    knows the status code, so the tool adds the part that points at the setting.
+    """
+
+    detail = str(error)
+    if "404" not in detail:
+        return detail
+    return (
+        f"LLM returned 404 for model '{llm_model}': the endpoint at LLM_API_URL does not "
+        f"serve that model. Check LLM_MODEL and LLM_API_URL (and LLM_API_FORMAT). "
+        f"Original error: {detail}"
+    )
+
+
 def build_analysis_prompt(data_summary: str, question: str, output_format: str) -> str:
     """
     Build the LLM prompt for analyze_data.
@@ -1172,7 +1190,18 @@ def main() -> None:
             )
             return
 
-        llm_response = call_llm_with_cache(llm_api_url, llm_model, prompt)
+        try:
+            llm_response = call_llm_with_cache(llm_api_url, llm_model, prompt)
+        except Exception as llm_error:
+            write_response({
+                "success": False,
+                "request_id": request_id,
+                "error": {
+                    "code": "LLM_ERROR",
+                    "message": describe_llm_failure(llm_error, llm_model),
+                },
+            })
+            return
         code = extract_code(llm_response)
 
         emit_chunk("code_generated", {"code_length": len(code)})

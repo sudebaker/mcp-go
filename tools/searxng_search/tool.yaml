@@ -30,6 +30,11 @@ input_schema:
       - week
       - month
       - year
-      description: Filter results by time range (optional)
+      - d
+      - w
+      - m
+      - y
+      description: Filter results by time range (optional); d/w/m/y are aliases of
+        day/week/month/year
   required:
   - query

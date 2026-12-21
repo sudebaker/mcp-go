@@ -146,9 +146,8 @@ tools:
           description: "Output format for the datetime"
         timezone:
           type: string
-          enum: ["local", "utc"]
           default: "local"
-          description: "Timezone for the datetime"
+          description: "Timezone for the datetime - local, utc, or an IANA name such as Europe/Madrid"
       required: []
 
   # PDF Report Generation
@@ -533,8 +532,8 @@ tools:
           description: "Comma-separated categories: general, news, images, science, it, map (default: general)"
         time_range:
           type: string
-          enum: ["day", "week", "month", "year"]
-          description: "Filter results by time range (optional)"
+          enum: ["day", "week", "month", "year", "d", "w", "m", "y"]
+          description: "Filter results by time range (optional); d/w/m/y are aliases of day/week/month/year"
       required:
         - query
 

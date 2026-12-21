@@ -279,7 +279,8 @@ class TestDownloadResponseContract(unittest.TestCase):
     def test_missing_object_response_is_clean_json_error(self):
         client = _MissingObjectClient()
 
-        response = _run_download(self, client)
+        with patch.object(rustfs, "S3Error", _NoSuchKeyError):
+            response = _run_download(self, client)
 
         self.assertFalse(response["success"])
         self.assertEqual(response["error"]["code"], "OPERATION_FAILED")

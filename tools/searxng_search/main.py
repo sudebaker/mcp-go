@@ -36,6 +36,10 @@ def write_response(data: dict[str, Any]) -> None:
     print(json.dumps(data, default=str), flush=True)
 
 
+# `d|w|m|y` are the shorthand forms SearXNG's own UI uses; callers send them too.
+TIME_RANGE_ALIASES = {"d": "day", "w": "week", "m": "month", "y": "year"}
+
+
 def searxng_search(
     query: str,
     count: int = DEFAULT_COUNT,
@@ -59,8 +63,9 @@ def searxng_search(
     }
     if categories:
         params["categories"] = ",".join(categories)
-    if time_range in ("day", "week", "month", "year"):
-        params["time_range"] = time_range
+    canonical_range = TIME_RANGE_ALIASES.get(time_range or "", time_range)
+    if canonical_range in ("day", "week", "month", "year"):
+        params["time_range"] = canonical_range
 
     try:
         response = requests.get(

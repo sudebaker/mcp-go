@@ -1,6 +1,6 @@
 name: datetime
 description: 'Devuelve la fecha y hora actual del sistema. Formatos: iso (default),
-  human_readable, unix_timestamp. Zonas horarias: local (default), utc.'
+  human_readable, unix_timestamp. Zonas horarias: local (default), utc o un nombre IANA (Europe/Madrid).'
 command: python3
 args:
 - main.py
@@ -18,9 +18,7 @@ input_schema:
       description: Output format for the datetime
     timezone:
       type: string
-      enum:
-      - local
-      - utc
       default: local
-      description: Timezone for the datetime
+      description: Timezone for the datetime - local, utc, or an IANA name such as
+        Europe/Madrid
   required: []

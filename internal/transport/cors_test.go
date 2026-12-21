@@ -262,7 +262,8 @@ func TestCORSMiddleware_OriginWithWhitespace(t *testing.T) {
 }
 
 func TestCORSMiddleware_LastEventIDHeader(t *testing.T) {
-	// Test that Last-Event-ID is included in Access-Control-Allow-Headers (for SSE support)
+	// Last-Event-ID is included in Access-Control-Allow-Headers: Streamable HTTP
+	// uses it to resume a stream (GET /mcp) after a disconnection.
 	allowedOrigins := []string{"http://localhost:3000"}
 	middleware := CORSMiddleware(allowedOrigins)
 
@@ -270,7 +271,7 @@ func TestCORSMiddleware_LastEventIDHeader(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	req := httptest.NewRequest("OPTIONS", "/sse", nil)
+	req := httptest.NewRequest("OPTIONS", "/mcp", nil)
 	req.Header.Set("Origin", "http://localhost:3000")
 	w := httptest.NewRecorder()
 
@@ -287,6 +288,6 @@ func TestCORSMiddleware_LastEventIDHeader(t *testing.T) {
 
 	// Check that Last-Event-ID is in the allowed headers
 	if !strings.Contains(allowHeaders, "Last-Event-ID") {
-		t.Errorf("Expected Last-Event-ID in Allow-Headers for SSE support, got %s", allowHeaders)
+		t.Errorf("Expected Last-Event-ID in Allow-Headers for stream resumption, got %s", allowHeaders)
 	}
 }

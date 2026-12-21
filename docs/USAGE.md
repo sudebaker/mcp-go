@@ -8,8 +8,7 @@ Moved from: ../USAGE.md
 
 Transporte disponible:
 
-- Principal: `POST /mcp` (streamable HTTP)
-- Legacy: `/sse` y `/message`
+- `POST /mcp` (Streamable HTTP). El transporte SSE heredado (`/sse`, `/message`) ya no se sirve: responde 404.
 
 ## Levantar el entorno
 

@@ -164,7 +164,7 @@ fi
 echo "Auth:"
 case "${ENV[MCP_AUTH_MODE]:-}" in
     required) ok "MCP_AUTH_MODE=required (el deploy cierra el agujero de /mcp)" ;;
-    off)      warn "MCP_AUTH_MODE=off: /mcp, /sse, /message y /upload quedan ABIERTOS. Este deploy NO arregla la auth" ;;
+    off)      warn "MCP_AUTH_MODE=off: /mcp y /upload quedan ABIERTOS. Este deploy NO arregla la auth" ;;
     '')       err "MCP_AUTH_MODE sin valor utilizable" ;;
     *)        err "MCP_AUTH_MODE='${ENV[MCP_AUTH_MODE]}' no es un valor válido (required|off)" ;;
 esac

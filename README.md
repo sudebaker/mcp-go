@@ -8,8 +8,7 @@ A Go-based MCP (Model Context Protocol) server that orchestrates external tools 
 
 ## Features
 
-- Go-based MCP server with primary endpoint `POST /mcp`
-- Legacy SSE transport for backward compatibility (`/sse` and `/message`)
+- Go-based MCP server with one transport: Streamable HTTP at `POST /mcp`
 - Configurable tool catalog via `configs/config.yaml`
 - PostgreSQL + pgvector knowledge base integration
 - RustFS/S3-compatible file storage integration
@@ -90,9 +89,7 @@ tool can add ~600 MB in the same cgroup.
 
 | Endpoint | Protocol | Description |
 |----------|----------|-------------|
-| `/mcp` | Streamable HTTP | Primary endpoint (recommended) |
-| `/sse` | SSE | Legacy client compatibility |
-| `/message` | SSE Message | Message sender for SSE transport |
+| `/mcp` | Streamable HTTP | The MCP endpoint |
 | `/health` | HTTP | Server healthcheck |
 
 Supported MCP methods: `initialize`, `ping`, `tools/list`, `tools/call`.

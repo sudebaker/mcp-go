@@ -66,7 +66,7 @@ func (rw *responseWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-// Flush implements http.Flusher to support SSE and streaming responses.
+// Flush implements http.Flusher to support streaming responses.
 // Falls back gracefully if the underlying writer doesn't implement Flusher.
 func (rw *responseWriter) Flush() {
 	if f, ok := rw.ResponseWriter.(http.Flusher); ok {

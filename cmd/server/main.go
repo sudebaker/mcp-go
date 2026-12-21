@@ -278,30 +278,28 @@ func main() {
 	// Max request body size for MCP endpoints (MB), 0 = default 10MB
 	maxBodyMB, _ := strconv.ParseInt(os.Getenv("MCP_MAX_BODY_SIZE_MB"), 10, 64)
 
-	// Create SSE server
-	sseServer := transport.NewMCPServer(mcpServer, transport.MCPConfig{
-		Host:              cfg.Server.Host,
-		Port:              cfg.Server.Port,
-		BaseURL:           cfg.Server.BaseURL,
-		KeepAliveInterval: 30 * time.Second,
-		ServerName:        cfg.Server.Name,
-		Version:           Version,
-		Tools:             cfg.Tools,
-		RateLimitRPS:      cfg.Server.RateLimitRPS,
-		RateLimitBurst:    cfg.Server.RateLimitBurst,
-		AllowedOrigins:    cfg.Server.AllowedOrigins,
-		Tracer:            tracer,
-		Upload:            cfg.Upload,
-		FilesDir:          filepath.Join(cfg.Execution.WorkingDir, cfg.Execution.ReportsDir),
-		HealthChecker:     healthChecker,
-		Auth:              keyring,
-		AdminKey:          adminKey,
-		DB:                adminDB,
-		MaxMCPBodySizeMB:  maxBodyMB,
+	// Create the HTTP transport server (Streamable HTTP on /mcp)
+	transportServer := transport.NewMCPServer(mcpServer, transport.MCPConfig{
+		Host:             cfg.Server.Host,
+		Port:             cfg.Server.Port,
+		ServerName:       cfg.Server.Name,
+		Version:          Version,
+		Tools:            cfg.Tools,
+		RateLimitRPS:     cfg.Server.RateLimitRPS,
+		RateLimitBurst:   cfg.Server.RateLimitBurst,
+		AllowedOrigins:   cfg.Server.AllowedOrigins,
+		Tracer:           tracer,
+		Upload:           cfg.Upload,
+		FilesDir:         filepath.Join(cfg.Execution.WorkingDir, cfg.Execution.ReportsDir),
+		HealthChecker:    healthChecker,
+		Auth:             keyring,
+		AdminKey:         adminKey,
+		DB:               adminDB,
+		MaxMCPBodySizeMB: maxBodyMB,
 	})
 
 	// Wire resource manager into the transport server for internal resource streaming
-	sseServer.SetResourceManager(resourceManager)
+	transportServer.SetResourceManager(resourceManager)
 
 	// Setup graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())
@@ -313,7 +311,7 @@ func main() {
 
 	// Start server in goroutine
 	go func() {
-		if err := sseServer.Start(); err != nil {
+		if err := transportServer.Start(); err != nil {
 			log.Error().Err(err).Msg("Server error")
 			cancel()
 		}
@@ -334,7 +332,7 @@ func main() {
 		Dur("timeout", cfg.Server.ShutdownTimeout).
 		Msg("Shutting down server")
 
-	if err := sseServer.Shutdown(shutdownCtx); err != nil {
+	if err := transportServer.Shutdown(shutdownCtx); err != nil {
 		log.Error().Err(err).Msg("Error during shutdown")
 	}
 

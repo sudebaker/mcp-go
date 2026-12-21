@@ -30,7 +30,7 @@ MCP-Go is a **Model Context Protocol (MCP) Orchestrator Server** that acts as a 
 
 | Responsibility | Description |
 |----------------|-------------|
-| **Protocol Handling** | Implements MCP Streamable HTTP (2025) and SSE (2024) transports |
+| **Protocol Handling** | Implements the MCP Streamable HTTP (2025) transport |
 | **Tool Execution** | Spawns and manages Python subprocesses for tool execution |
 | **Configuration** | Loads and validates YAML configuration with environment variable expansion |
 | **Observability** | Prometheus metrics, distributed tracing, structured logging |
@@ -223,8 +223,6 @@ graph TD
 flowchart LR
     A[HTTP Request] --> B{Route}
     B -->|/mcp| C[Streamable HTTP Handler]
-    B -->|/sse| D[SSE Handler]
-    B -->|/message| E[Message Handler]
     B -->|/health| F[Health Check]
     B -->|/metrics| G[Prometheus Metrics]
 
@@ -507,7 +505,6 @@ __RESULT__:{"success": true, "content": [...]}
 | `host` | string | `"127.0.0.1"` (`MCP_BIND_HOST`) | Bind address |
 | `port` | int | `8080` | TCP port |
 | `name` | string | `"mcp-orchestrator"` | Service name |
-| `base_url` | string | auto | Public URL for SSE |
 | `rate_limit_rps` | float | `10` | Requests per second |
 | `rate_limit_burst` | int | `20` | Burst size |
 | `shutdown_timeout` | duration | `10s` | Graceful shutdown |

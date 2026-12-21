@@ -34,7 +34,7 @@ func TestServer(t *testing.T) {
 		mark3.WithRecovery(),
 	)
 
-	sseServer := transport.NewSSEServer(mcpServer, transport.SSEConfig{
+	transportServer := transport.NewMCPServer(mcpServer, transport.MCPConfig{
 		Host: cfg.Server.Host,
 		Port: cfg.Server.Port,
 	})
@@ -49,7 +49,7 @@ func TestServer(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 
-	sseServer.Handler().ServeHTTP(w, req)
+	transportServer.Handler().ServeHTTP(w, req)
 
 	assert.NotEqual(t, http.StatusInternalServerError, w.Code)
 	t.Log("Server responded with status code:", w.Code)
@@ -59,7 +59,7 @@ func TestServer(t *testing.T) {
 	shutdownCtx, shutdownCancel := context.WithTimeout(cancelCtx, 10*time.Second)
 	defer shutdownCancel()
 
-	if err := sseServer.Shutdown(shutdownCtx); err != nil {
+	if err := transportServer.Shutdown(shutdownCtx); err != nil {
 		t.Errorf("Failed to stop server: %v", err)
 	}
 }

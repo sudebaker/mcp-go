@@ -10,7 +10,7 @@
 
 MCP-Go is an MCP (Model Context Protocol) server implementation that bridges AI clients (Claude Desktop, OpenWebUI, custom clients) with a collection of Python-based tools. It provides:
 
-- **MCP Protocol Support**: Streamable HTTP (2025) + SSE (2024) transports
+- **MCP Protocol Support**: Streamable HTTP (2025) transport
 - **Tool Orchestration**: Execute Python tools as subprocesses with timeout/caching
 - **Storage Backend**: S3-compatible object storage (RustFS) for file operations
 - **Observability**: Prometheus metrics, health checks, structured logging
@@ -88,7 +88,7 @@ mcp-go/
 │   ├── health/             # Health check implementations
 │   ├── prompts/            # MCP prompts handler
 │   ├── tracing/             # Distributed tracing (NoOp + interface)
-│   └── transport/          # HTTP/SSE handlers, middleware
+│   └── transport/          # HTTP transport handlers, middleware
 ├── tools/                  # Python tool implementations
 │   ├── common/             # Shared utilities (validators, sandbox, etc.)
 │   ├── data_analysis/      # Pandas code execution tool
@@ -188,8 +188,6 @@ __RESULT__:{"success": true, ...}
 | `/metrics` | GET | Prometheus metrics |
 | `/openapi.json` | GET | OpenAPI spec |
 | `/mcp` | GET/POST | MCP Streamable HTTP |
-| `/sse` | GET | MCP SSE endpoint |
-| `/message` | POST | MCP SSE message endpoint |
 
 **Middleware Chain:** CORS → Rate Limit → Tracing → Logging → MCP Handler
 

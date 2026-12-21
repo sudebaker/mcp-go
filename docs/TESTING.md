@@ -6,7 +6,7 @@ Este documento describe como ejecutar y validar pruebas de manera consistente en
 
 ## Objetivos
 
-- Validar estabilidad del servidor MCP (`/mcp`, `/sse`, `/message`, `/health`)
+- Validar estabilidad del servidor MCP (`/mcp`, `/health`)
 - Verificar componentes Go (config, transport, executor, metrics, health)
 - Verificar herramientas Python y flujos integrados
 - Facilitar smoke tests rapidos antes de cambios grandes o despliegues

@@ -18,9 +18,10 @@ from typing import Any, Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from common.rustfs_endpoint import normalize_rustfs_endpoint, rustfs_client_endpoint
 from common.safe_file_ops import SANDBOX_OUTPUT_DIR
-from common.validators import resource_filename
 from common.structured_logging import get_logger
+from common.validators import resource_filename
 
 logger = get_logger(__name__, "canvas_diagram")
 
@@ -85,10 +86,8 @@ def get_rustfs_client() -> Optional[Minio]:
     if not MINIO_AVAILABLE:
         return None
 
-    endpoint = os.environ.get("RUSTFS_ENDPOINT", "rustfs:9000")
     access_key = os.environ.get("RUSTFS_ACCESS_KEY_ID")
     secret_key = os.environ.get("RUSTFS_SECRET_ACCESS_KEY")
-    use_ssl = os.environ.get("RUSTFS_USE_SSL", "false").lower() == "true"
 
     if not access_key or not secret_key:
         logger.error(
@@ -107,6 +106,9 @@ def get_rustfs_client() -> Optional[Minio]:
         return None
 
     try:
+        endpoint, use_ssl = rustfs_client_endpoint()
+        if not endpoint:
+            return None
         client = Minio(
             endpoint, access_key=access_key, secret_key=secret_key, secure=use_ssl
         )
@@ -124,18 +126,20 @@ def rewrite_to_public_url(presigned_url: str) -> str:
     the client. The primary handle for consumers is the internal reference
     (bucket + key), resolved with the `rustfs_storage` tool (t_97f1a1de).
     """
-    endpoint = os.environ.get("RUSTFS_ENDPOINT", "rustfs:9000")
     public_url = os.environ.get("RUSTFS_PUBLIC_URL", "").strip()
 
     if not public_url:
         return presigned_url
 
-    # Handle both http and https, with or without protocol in endpoint
-    endpoint_clean = endpoint.replace("http://", "").replace("https://", "")
+    endpoint, _ = normalize_rustfs_endpoint(
+        os.environ.get("RUSTFS_ENDPOINT", "rustfs:9000")
+    )
+    if not endpoint:
+        return presigned_url
 
     # Replace internal endpoint with public URL
-    rewritten = presigned_url.replace(f"http://{endpoint_clean}", public_url)
-    rewritten = rewritten.replace(f"https://{endpoint_clean}", public_url)
+    rewritten = presigned_url.replace(f"http://{endpoint}", public_url)
+    rewritten = rewritten.replace(f"https://{endpoint}", public_url)
 
     return rewritten
 

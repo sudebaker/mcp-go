@@ -25,6 +25,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from common.resources import Resource, ToolContext
+from common.rustfs_endpoint import rustfs_client_endpoint
 from common.structured_logging import get_logger
 from common.safe_file_ops import SafeFileOperations, SANDBOX_OUTPUT_DIR
 from common.safe_import import sandbox_import
@@ -118,10 +119,9 @@ def get_rustfs_s3_client() -> Optional[Minio]:
         return None
 
     try:
-        endpoint = os.environ.get("RUSTFS_ENDPOINT", "rustfs:9000")
+        endpoint, use_ssl = rustfs_client_endpoint()
         access_key = os.environ.get("RUSTFS_ACCESS_KEY_ID")
         secret_key = os.environ.get("RUSTFS_SECRET_ACCESS_KEY")
-        use_ssl = os.environ.get("RUSTFS_USE_SSL", "false").lower() == "true"
 
         if not endpoint or not access_key or not secret_key:
             return None
@@ -143,15 +143,19 @@ def is_rustfs_url(url: str) -> bool:
     Uses SSRF_ALLOWLIST to validate the host is allowed.
     Returns True only if:
     1. URL is not blocked by is_internal_url() SSRF checks
-    2. Hostname matches the configured RUSTFS_ENDPOINT (exact match or in SSRF_ALLOWLIST)
-
-    This prevents SSRF bypass attacks like evilrustfs.com bypassing substring matching.
+    2. Hostname exactly matches the configured bare RustFS endpoint.
     """
     # Check if URL is internal/blocked (returns True for dangerous URLs)
     if is_internal_url(url):
         return False
 
     rustfs_endpoint = os.environ.get("RUSTFS_ENDPOINT", "rustfs:9000")
+    # A URL-form endpoint keeps the HTTP download path, where RustFS validates
+    # the caller's presigned URL. Normalizing the client config must not also
+    # authorize reads of caller-supplied paths with the server's credentials.
+    if "://" in rustfs_endpoint:
+        return False
+
     # Extract hostname from endpoint (e.g., "rustfs:9000" -> "rustfs")
     rustfs_host = rustfs_endpoint.split(
         ":")[0] if ":" in rustfs_endpoint else rustfs_endpoint

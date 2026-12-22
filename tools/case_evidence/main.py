@@ -10,7 +10,7 @@ Environment:
     RUSTFS_ENDPOINT        - RustFS/S3 endpoint (default: rustfs:9000)
     RUSTFS_ACCESS_KEY_ID   - RustFS access key
     RUSTFS_SECRET_ACCESS_KEY - RustFS secret key
-    RUSTFS_USE_SSL         - Use SSL (default: false)
+    RUSTFS_USE_SSL         - Override TLS inferred from the endpoint scheme
     OPENSEARCH_URL         - OpenSearch endpoint (default: http://localhost:9200)
     CASE_EVIDENCE_BUCKET   - S3 bucket name (default: casos)
 """
@@ -29,6 +29,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from common.resources import ToolContext
+from common.rustfs_endpoint import rustfs_client_endpoint
 from common.structured_logging import get_logger
 
 logger = get_logger(__name__, "case_evidence")
@@ -110,10 +111,8 @@ def get_rustfs_client() -> Optional[Minio]:
         )
         return None
 
-    endpoint = os.environ.get("RUSTFS_ENDPOINT", "rustfs:9000")
     access_key = os.environ.get("RUSTFS_ACCESS_KEY_ID")
     secret_key = os.environ.get("RUSTFS_SECRET_ACCESS_KEY")
-    use_ssl = os.environ.get("RUSTFS_USE_SSL", "false").lower() == "true"
 
     if not access_key or not secret_key:
         missing = [
@@ -130,7 +129,11 @@ def get_rustfs_client() -> Optional[Minio]:
         )
         return None
 
+    endpoint = ""
     try:
+        endpoint, use_ssl = rustfs_client_endpoint()
+        if not endpoint:
+            raise ValueError("RUSTFS_ENDPOINT has no host")
         client = Minio(endpoint, access_key=access_key, secret_key=secret_key, secure=use_ssl)
         client.list_buckets()  # connectivity check
         return client

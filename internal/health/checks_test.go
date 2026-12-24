@@ -593,12 +593,13 @@ func TestCheckDependency_EmptyURL(t *testing.T) {
 	}
 }
 
-func TestCheckDependency_Unreachable(t *testing.T) {
+func TestCheckDependency_UnreachableCritical(t *testing.T) {
 	checker := NewChecker(nil, nil, nil, nil)
 	dep := DependencyCheck{
-		Name: "unreachable-dep",
-		URL:  "127.0.0.1:19999", // no service listening here
-		Tool: "test_tool",
+		Name:     "unreachable-critical-dep",
+		URL:      "127.0.0.1:19999", // no service listening here
+		Tool:     "test_tool",
+		Critical: true,
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -606,7 +607,50 @@ func TestCheckDependency_Unreachable(t *testing.T) {
 
 	result := checker.checkDependency(ctx, dep)
 	if result.Status != StatusUnhealthy {
-		t.Errorf("expected unhealthy for unreachable dep, got %s: %s", result.Status, result.Message)
+		t.Errorf("expected unhealthy for unreachable critical dep, got %s: %s", result.Status, result.Message)
+	}
+}
+
+func TestCheckDependency_UnreachableNonCritical(t *testing.T) {
+	checker := NewChecker(nil, nil, nil, nil)
+	dep := DependencyCheck{
+		Name:     "unreachable-optional-dep",
+		URL:      "127.0.0.1:19999", // no service listening here
+		Tool:     "test_tool",
+		Critical: false,
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+
+	result := checker.checkDependency(ctx, dep)
+	if result.Status != StatusDegraded {
+		t.Errorf("expected degraded for unreachable non-critical dep, got %s: %s", result.Status, result.Message)
+	}
+}
+
+func TestBuildDependencies_OptionalServicesAreNonCritical(t *testing.T) {
+	t.Setenv("REDIS_URL", "")
+	t.Setenv("DATABASE_URL", "")
+
+	cfg := &config.Config{
+		Tools: []config.ToolConfig{
+			{Name: "browser_scraper"},
+			{Name: "searxng_search"},
+			{Name: "rustfs_storage"},
+			{Name: "analyze_image"},
+		},
+	}
+
+	deps := BuildDependencies(cfg)
+	if len(deps) != 4 {
+		t.Fatalf("expected 4 deps, got %d: %v", len(deps), deps)
+	}
+
+	for _, dep := range deps {
+		if dep.Critical {
+			t.Errorf("optional dependency %q must not be critical", dep.Name)
+		}
 	}
 }
 

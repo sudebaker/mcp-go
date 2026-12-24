@@ -4,8 +4,7 @@ Browser Scraper Tool for MCP Orchestrator.
 Uses Crawl4ai REST API to render JavaScript-heavy pages and extract
 LLM-optimized markdown or raw HTML.
 
-Implements retry with exponential backoff and automatic fallback to
-web_scraper (simple HTTP+BS4) when Crawl4ai fails.
+Implements retry with exponential backoff when Crawl4ai fails.
 """
 
 import ipaddress
@@ -13,7 +12,6 @@ import json
 import os
 import re
 import socket
-import subprocess
 import sys
 import time
 from urllib.parse import urlparse
@@ -45,10 +43,9 @@ MIN_MAX_CHARS = 100
 MAX_OUTPUT_CHARS = 50000
 MAX_SELECTOR_LENGTH = 256
 
-# Retry and fallback settings
+# Retry settings
 CRAWL4AI_MAX_RETRIES = 2           # Total attempts: 1 initial + 1 retry
 CRAWL4AI_RETRY_DELAY_BASE = 2.0    # Base delay in seconds (doubles each retry)
-CRAWL4AI_FALLBACK_ENABLED = True   # Auto-fallback to web_scraper on Crawl4ai failure
 
 
 def _is_public_host(hostname: str) -> bool:
@@ -296,110 +293,6 @@ def fetch_with_crawl4ai(
     return None, last_error or "Crawl4ai fetch failed after retries"
 
 
-def fallback_to_web_scraper(
-    url: str,
-    selector: Optional[str],
-    extract_type: str,
-    max_chars: int,
-    crawl4ai_error: str,
-) -> tuple[bool, Optional[dict]]:
-    """Attempt to scrape the URL using web_scraper as a fallback.
-
-    Invokes web_scraper/main.py as a subprocess with a JSON request,
-    matching the MCP tool protocol. Returns (success, result_or_none).
-    """
-    if not CRAWL4AI_FALLBACK_ENABLED:
-        logger.info("Crawl4ai fallback disabled, skipping web_scraper")
-        return False, None
-
-    logger.info(
-        "Falling back to web_scraper",
-        extra_data={"url": url, "crawl4ai_error": crawl4ai_error},
-    )
-
-    # Build the request payload matching web_scraper's expected input
-    fallback_type = "text" if extract_type in ("text", "html") else "text"
-    request_payload = {
-        "request_id": f"fallback-{int(time.time())}",
-        "arguments": {
-            "url": url,
-            "selector": selector or "",
-            "extract_type": fallback_type,
-        },
-        "context": {},
-    }
-
-    web_scraper_path = os.path.join(os.path.dirname(__file__), "..", "web_scraper", "main.py")
-
-    try:
-        result = subprocess.run(
-            [sys.executable, web_scraper_path],
-            input=json.dumps(request_payload),
-            capture_output=True,
-            text=True,
-            timeout=45,  # web_scraper timeout is 30s, add margin
-        )
-
-        if result.returncode != 0:
-            logger.warning(
-                "web_scraper fallback failed",
-                extra_data={
-                    "returncode": result.returncode,
-                    "stderr": result.stderr[:200] if result.stderr else "",
-                },
-            )
-            return False, None
-
-        response_data = json.loads(result.stdout)
-
-        if response_data.get("success"):
-            # web_scraper succeeded — return its response structure
-            # but tag it so the caller knows it came from fallback
-            structured = response_data.get("structured_content", {})
-            structured["fallback"] = True
-            structured["fallback_reason"] = crawl4ai_error[:200]
-
-            content_list = response_data.get("content", [])
-            content_text = content_list[0].get("text", "") if content_list else ""
-
-            # Truncate content to max_chars
-            if len(content_text) > max_chars:
-                content_text = content_text[:max_chars] + "\n\n[...]"
-
-            # Re-wrap into browser_scraper response format
-            title = structured.get("title", "")
-            fallback_result = {
-                "markdown": content_text,
-                "metadata": {"title": title, "source_url": url},
-                "fit_html": "",
-            }
-            logger.info(
-                "web_scraper fallback succeeded",
-                extra_data={"url": url, "content_len": len(content_text)},
-            )
-            return True, fallback_result
-        else:
-            error_info = response_data.get("error", {})
-            logger.warning(
-                "web_scraper fallback returned error",
-                extra_data={"error": error_info},
-            )
-            return False, None
-
-    except subprocess.TimeoutExpired:
-        logger.warning("web_scraper fallback timed out", extra_data={"url": url})
-        return False, None
-    except json.JSONDecodeError:
-        logger.warning("web_scraper fallback returned invalid JSON", extra_data={"url": url})
-        return False, None
-    except Exception as e:
-        logger.error(
-            "web_scraper fallback exception",
-            extra_data={"error": str(e), "url": url},
-        )
-        return False, None
-
-
 def get_page_title_from_result(result: dict) -> str:
     """Extract title from Crawl4ai result dict."""
     if isinstance(result, dict):
@@ -548,38 +441,14 @@ def main() -> None:
             extract_type=extract_type, max_chars=max_chars,
         )
 
-        # If Crawl4ai failed, try fallback to web_scraper (HTTP+BS4)
         if fetch_error or result is None:
             error_msg = fetch_error or "No content returned by Crawl4ai"
-            logger.warning(
-                "Crawl4ai failed, attempting fallback",
-                extra_data={"url": url, "error": error_msg},
-            )
-
-            fallback_ok, fallback_result = fallback_to_web_scraper(
-                url=url,
-                selector=selector,
-                extract_type=extract_type,
-                max_chars=max_chars,
-                crawl4ai_error=error_msg,
-            )
-
-            if fallback_ok and fallback_result is not None:
-                # Fallback succeeded — use its result
-                result = fallback_result
-                fetch_error = None
-                # Mark that we used the fallback in structured_content
-                fallback_used = True
-            else:
-                # Both Crawl4ai and fallback failed — return the original error
-                write_response({
-                    "success": False,
-                    "request_id": request_id,
-                    "error": {"code": "CRAWL4AI_FETCH_FAILED", "message": error_msg},
-                })
-                return
-        else:
-            fallback_used = False
+            write_response({
+                "success": False,
+                "request_id": request_id,
+                "error": {"code": "CRAWL4AI_FETCH_FAILED", "message": error_msg},
+            })
+            return
 
         # Extract title
         title = get_page_title_from_result(result)
@@ -612,7 +481,6 @@ def main() -> None:
                 "extract_type": extract_type,
                 "selector_used": selector,
                 "char_count": len(data) if data else 0,
-                "fallback": fallback_used,
             },
         })
 

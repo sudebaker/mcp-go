@@ -373,29 +373,6 @@ tools:
           default: 3
           description: "Number of forecast days (1-7, default 3)"
 
-  # Web Scraper
-  - name: "web_scraper"
-    description: "Extract text, links or images from web pages. Optional CSS selector support."
-    command: "python3"
-    args: ["/app/tools/web_scraper/main.py"]
-    timeout: "60s"
-    input_schema:
-      type: object
-      properties:
-        url:
-          type: string
-          description: "URL to scrape (must start with http:// or https://)"
-        selector:
-          type: string
-          description: "Optional CSS selector to extract specific content"
-        extract_type:
-          type: string
-          enum: ["text", "html", "links", "images"]
-          default: "text"
-          description: "What to extract: text (default), html, links, images"
-      required:
-        - url
-
   # Transcribe
   - name: "transcribe"
     description: "Transcribe audio on-premise with Whisper AI. Supports mp3, wav, ogg, m4a, webm, flac."
@@ -478,7 +455,7 @@ tools:
 
   # Browser Scraper
   - name: "browser_scraper"
-    description: "Scrapes JS-heavy or anti-bot pages using Crawl4ai. Produces LLM-optimized markdown. Use when web_scraper fails."
+    description: "Scrapes JS-heavy or anti-bot pages using Crawl4ai. Produces LLM-optimized markdown."
     command: "python3"
     args: ["/app/tools/browser_scraper/main.py"]
     timeout: "90s"

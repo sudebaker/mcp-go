@@ -99,7 +99,9 @@ Basic health check endpoint.
 | `503` | `unhealthy` — a check reports that the process cannot serve |
 
 A `503` is what the container `HEALTHCHECK` reads as "replace me", so only
-checks that mean exactly that are allowed to report `unhealthy`. The `memory`
+checks that mean exactly that are allowed to report `unhealthy`. Unreachable
+optional dependencies (`searxng`, `crawl4ai`, `rustfs`, `ollama`) report
+`degraded`; only dependencies marked critical do. The `memory`
 check never does: it reports memory usage as a fraction of the detected memory
 budget (container cgroup limit, else `GOMEMLIMIT`) and caps at `degraded`.
 Usage is the kernel's own view — `memory.current` of the process's cgroup on v2,

@@ -631,9 +631,14 @@ func (c *Checker) checkDependency(ctx context.Context, dep DependencyCheck) Chec
 	hostPort := extractHostPort(dep.URL)
 	conn, err := d.DialContext(ctx, "tcp", hostPort)
 	if err != nil {
-		result.Status = StatusUnhealthy
 		result.Message = fmt.Sprintf("%s unreachable at %s: %v", dep.Name, dep.URL, err)
-		log.Error().Err(err).Str("dependency", dep.Name).Str("url", dep.URL).Msg("Dependency health check failed")
+		if dep.Critical {
+			result.Status = StatusUnhealthy
+			log.Error().Err(err).Str("dependency", dep.Name).Str("url", dep.URL).Msg("Critical dependency health check failed")
+		} else {
+			result.Status = StatusDegraded
+			log.Warn().Err(err).Str("dependency", dep.Name).Str("url", dep.URL).Msg("Non-critical dependency health check failed")
+		}
 	} else {
 		conn.Close()
 		result.Status = StatusHealthy

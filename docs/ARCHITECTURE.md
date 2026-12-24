@@ -91,7 +91,6 @@ internal/
 | `regulation_diff` | Document comparison | difflib |
 | `config_auditor` | Security scanning | YAML/JSON parsing |
 | `web_search` | Brave Search API | requests |
-| `web_scraper` | Web scraping | Crawl4ai |
 | `browser_scraper` | Web scraping | Crawl4ai |
 | `transcribe` | Speech-to-text | faster-whisper |
 
@@ -133,7 +132,7 @@ flowchart TB
     end
 
     subgraph Tools["Python Tools (Subprocesses)"]
-        WebTools["web_search<br/>web_scraper<br/>browser_scraper"]
+        WebTools["web_search<br/>browser_scraper"]
         DataTools["data_analysis<br/>batch_summarize"]
         DocTools["pdf_reports<br/>document_classifier"]
         SystemTools["transcribe"]

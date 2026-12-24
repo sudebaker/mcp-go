@@ -20,7 +20,6 @@ toolsets:
       - searxng_search
       - transcribe
       - weather_forecast
-      - web_scraper
 
   ocu-investigacion:
     description: "Herramientas forenses y de investigación para la OCU (25 tools: 11 base + 14 forenses)"
@@ -32,7 +31,6 @@ toolsets:
       - kb_search
       - searxng_search
       - browser_scraper
-      - web_scraper
       - analyze_image
       - transcribe
       - generate_report

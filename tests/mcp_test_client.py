@@ -106,7 +106,6 @@ EXTERNAL_DEPENDENCY_TOOLS = {
 # Tools that need internet access
 INTERNET_DEPENDENT_TOOLS = {
     "weather_forecast",
-    "web_scraper",
     "rss_reader",
 }
 
@@ -513,17 +512,6 @@ def get_tool_tests(uris: dict[str, str] = None) -> list[ToolTest]:
             category="web", dependencies=["internet"]),
         ToolTest(name="weather_forecast", description="error: empty locations",
             arguments={"locations": []}, category="web", dependencies=["internet"], expect_error=True),
-
-        # ── web_scraper ────────────────────────────────────────────────────────
-        ToolTest(name="web_scraper", description="happy: extract text",
-            arguments={"url": "https://example.com", "extract_type": "text"},
-            category="web", dependencies=["internet"]),
-        ToolTest(name="web_scraper", description="edge: extract links",
-            arguments={"url": "https://example.com", "extract_type": "links"},
-            category="web", dependencies=["internet"]),
-        ToolTest(name="web_scraper", description="error: missing url",
-            arguments={"extract_type": "text"},
-            category="web", dependencies=["internet"], expect_error=True),
 
         # ── transcribe ────────────────────────────────────────────────────────
         ToolTest(name="transcribe", description="happy: file_path",

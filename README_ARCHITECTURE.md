@@ -96,7 +96,6 @@ mcp-go/
 │   ├── pdf_reports/         # PDF generation with Jinja2/WeasyPrint
 │   ├── knowledge_base/     # Vector search with pgvector
 │   ├── browser_scraper/     # Browser automation (Playwright)
-│   ├── web_scraper/         # HTTP-based web scraping
 │   ├── web_search/          # Web search integration
 │   ├── searxng_search/       # Privacy-respecting search
 │   ├── canvas_diagram/      # Mermaid diagram generation

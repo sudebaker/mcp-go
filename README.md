@@ -112,7 +112,7 @@ Defined in `configs/config.yaml`:
 | Analysis & Generation | `analyze_data`, `analyze_image`, `generate_report` |
 | Knowledge Base | `kb_ingest`, `kb_search` |
 | Document Processing | `batch_summarize`, `regulation_diff`, `config_auditor`, `document_classifier` |
-| Utilities | `weather_forecast`, `web_scraper`, `rss_reader`, `canvas_diagram`, `rustfs_storage`, `transcribe`, `searxng_search`, `browser_scraper` |
+| Utilities | `weather_forecast`, `rss_reader`, `canvas_diagram`, `rustfs_storage`, `transcribe`, `searxng_search`, `browser_scraper` |
 
 ## Vision Tool: Provider Override
 

@@ -374,14 +374,42 @@ services:
       - "network.security=internal"
       - "network.description=Motor de búsqueda full-text (evidencias)"
 
-  # ─── sandbox-sidecar ───
+  # ─── sandbox: imagen + sidecar ───
+  # Imagen del sandbox: el sidecar la EJECUTA, no la construye (contrato v1:
+  # SANDBOX_BUILD_ON_MISSING no tiene modo y nunca se construye dentro de una
+  # petición). La construye el servicio `sandbox-image` de abajo en cada
+  # `docker compose build` / `up -d` del proyecto. Antes existía solo si
+  # alguien la construía a mano, y `docker image prune -a` la borraba en cuanto
+  # no había un sandbox en vuelo (ningún contenedor la "usa" entre ejecuciones):
+  # el sidecar quedaba `degraded` (503, image.present=false) sin que nada en el
+  # despliegue lo repare.
+  sandbox-image:
+    build:
+      context: ..
+      dockerfile: tools/data_analysis/sandbox.Dockerfile
+    # Misma etiqueta que lee el sidecar: un override de SANDBOX_IMAGE sigue
+    # construyendo la imagen que el sidecar va a lanzar.
+    image: ${SANDBOX_IMAGE:-mcp-python-sandbox:latest}
+    container_name: sandbox-image
+    # Un solo paso: comprueba que la imagen arranca y que sus imports críticos
+    # cargan (el Dockerfile fija el usuario `sandbox`; no necesita red ni
+    # escritura). Con exit 0 habilita el arranque del sidecar (depends_on).
+    command: ["python3", "-c", "import pandas, numpy; print('mcp-python-sandbox: image ok')"]
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    labels:
+      - "network.security=internal"
+      - "network.description=Construcción y comprobación de la imagen del sandbox (un paso, sin red)"
+
   # ÚNICO servicio con docker.sock (contrato v1 §2: el orquestador nunca
   # monta el socket). Ejecuta el código generado por el LLM en contenedores
   # hardened (network none, rootfs read-only, cap_drop ALL, user nobody).
-  # Sin `ports:`: solo la red interna. La imagen del sandbox
-  # (mcp-python-sandbox:latest) debe existir en el host antes de arrancar:
-  # SANDBOX_BUILD_ON_MISSING no tiene modo en v1 y nunca se construye dentro
-  # de una petición.
+  # Sin `ports:`: solo la red interna.
   sandbox-sidecar:
     build:
       context: ..
@@ -413,6 +441,11 @@ services:
     depends_on:
       mcp-server:
         condition: service_started
+      # La imagen debe estar construida y comprobada ANTES de que el sidecar
+      # arranque: si el build falla, `up -d` se detiene aquí en vez de dejar
+      # un sidecar `degraded` sin imagen.
+      sandbox-image:
+        condition: service_completed_successfully
     restart: unless-stopped
     # /v1/health queda sin auth a propósito (§3): es el healthcheck del
     # contenedor y no devuelve datos de usuario. El binario se auto-

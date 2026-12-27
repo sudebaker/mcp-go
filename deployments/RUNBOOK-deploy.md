@@ -387,3 +387,53 @@ docker compose up -d searxng    # recreates the container, re-renders settings
 docker exec searxng sh -c 'grep -c "@SEARXNG_SECRET@" /etc/searxng/settings.yml' # must print 0
 docker exec searxng sh -c 'wget -q --spider http://localhost:8080/healthz && echo ok'
 ```
+
+## 9. Sandbox image (`mcp-python-sandbox`): built by compose
+
+### Symptom when it is missing
+
+`sandbox-sidecar` starts, but its self-probe fails and Docker marks it `unhealthy`:
+`GET /v1/health` answers `503` with `"status":"degraded"` and
+`"image":{"name":"mcp-python-sandbox:latest","present":false}`. Every sandbox
+execution then fails with `IMAGE_UNAVAILABLE`. The sidecar never builds the image
+itself (contract v1: nothing is built inside a request).
+
+### Why it went missing
+
+The image is only *used* by the sidecar (`SANDBOX_IMAGE`), and only while a sandbox
+container is running — which is never, between executions. Nothing in `docker compose
+up -d` used to build it, so it existed only as long as nobody ran
+`docker image prune -a` (or `docker system prune -a`) on the host.
+
+### How it is built now
+
+`deployments/docker-compose.yml` defines the `sandbox-image` service:
+
+- builds `tools/data_analysis/sandbox.Dockerfile` with the repository root as the
+build context (same command as the README), tagged `${SANDBOX_IMAGE:-mcp-python-sandbox:latest}`;
+- runs one hardened, network-less container that imports `pandas` and `numpy` and
+exits (`restart: "no"`): a smoke test of the image, nothing else;
+- `sandbox-sidecar` declares `depends_on: sandbox-image: condition: service_completed_successfully`,
+so every `docker compose build` / `up -d` rebuilds (or reuses the cached) image before
+the sidecar starts, and a failing build stops `up -d` instead of leaving a degraded
+sidecar behind.
+
+`docker compose ps` shows `sandbox-image` as `exited (0)`: that is its normal state.
+
+### After a prune
+
+```bash
+# on the deploy host, from deployments/:
+docker compose up -d sandbox-image sandbox-sidecar   # rebuild + smoke test, then the sidecar
+docker inspect sandbox-sidecar --format '{{.State.Health.Status}}'   # must print healthy
+docker exec sandbox-sidecar /usr/local/bin/sandbox-sidecar -healthcheck; echo $?   # must print 0
+```
+
+### Real gate
+
+```bash
+# the sidecar's own verdict, without curl (the image has none):
+docker exec sandbox-sidecar /usr/local/bin/sandbox-sidecar -healthcheck && echo ok
+docker compose ps sandbox-image        # ExitCode 0
+docker image inspect mcp-python-sandbox:latest --format '{{.Id}}'   # the image the sidecar launches
+```

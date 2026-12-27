@@ -193,6 +193,13 @@ Build the image once on the host; the build context is the **repository root**, 
 docker build -f tools/data_analysis/sandbox.Dockerfile -t mcp-python-sandbox:latest .
 ```
 
+In a compose deployment you do not need that command: the `sandbox-image` service
+builds the same image (and smoke-tests it) on every `docker compose build` / `up -d`,
+and `sandbox-sidecar` waits for it. Keep the manual build for a standalone host —
+and remember that `docker image prune -a` deletes the image whenever no sandbox is
+running, which leaves the sidecar `degraded` (`/v1/health` → 503,
+`image.present=false`) until the image is rebuilt.
+
 Then enable the backend in `.env` and recreate both containers:
 
 ```bash

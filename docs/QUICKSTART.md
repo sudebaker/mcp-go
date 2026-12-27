@@ -108,7 +108,9 @@ Por defecto **no** ejecuta código: `SANDBOX_REQUIRED=true` y `SANDBOX_API_URL`
 vacío hacen que responda `SANDBOX_UNAVAILABLE`. Para habilitarlo:
 
 ```bash
-# desde la raíz del repo (el contexto de build es la raíz, no tools/)
+# desde la raíz del repo (el contexto de build es la raíz, no tools/).
+# En un despliegue con compose no hace falta: el servicio `sandbox-image`
+# la construye y comprueba en cada `docker compose build` / `up -d`.
 docker build -f tools/data_analysis/sandbox.Dockerfile -t mcp-python-sandbox:latest .
 
 # en deployments/.env

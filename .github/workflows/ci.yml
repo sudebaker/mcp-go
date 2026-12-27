@@ -77,7 +77,7 @@ jobs:
           cache: true
       # Conjunto de linters y formatters en .golangci.yml (gofmt incluido).
       # Los linters desactivados hoy están listados ahí con su recuento.
-      - uses: golangci/golangci-lint-action@v9.3.0
+      - uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v2.14.0
 
